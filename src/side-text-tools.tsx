@@ -5,10 +5,11 @@ import {readHTML,sourceModel,writeNote} from './rich-notes';
 import {escapeHTML,modelHTML} from './rich-layout.mjs';
 import {formatSelection} from './selection-format.mjs';
 import './side-text-tools.css';
+import {placeContentCaret,placeTextareaCaret} from './text-caret';
 
 const tools=[['高亮','highlight'],['粗体','bold'],['下划线','underline'],['分割线','rule'],['项目符号','bullet'],['数字编号','number'],['待办勾选','todo']];
 type Handle={format:(command:string)=>void;finish:()=>Promise<void>};
-type Session={source:any;blocks:any[];start:number;end:number;selectAll:boolean;initialCommand?:string};
+type Session={source:any;blocks:any[];start:number;end:number;selectAll:boolean;point?:{x:number;y:number};initialCommand?:string};
 
 export function SideTextTools({api,selection,onStatus}:{api:ExcalidrawImperativeAPI|null;selection:{id:string;version:number}|null;onStatus:(s:string)=>void}) {
   const [target,setTarget]=useState<Element|null>(null);
@@ -19,7 +20,7 @@ export function SideTextTools({api,selection,onStatus}:{api:ExcalidrawImperative
     const find=()=>setTarget(previous=>{const next=document.querySelector('.excalidraw .selected-shape-actions .panelColumn');return previous===next?previous:next;});
     find();const observer=new MutationObserver(find);observer.observe(document.body,{childList:true,subtree:true});return()=>observer.disconnect();
   },[]);
-  function start(command?:string) {
+  function start(command?:string,point?:{x:number;y:number}) {
     if(!api)return;
     if(session && editor.current){if(command)editor.current.format(command);return;}
     const native=document.querySelector('textarea.excalidraw-wysiwyg') as HTMLTextAreaElement|null;
@@ -30,17 +31,31 @@ export function SideTextTools({api,selection,onStatus}:{api:ExcalidrawImperative
     if(native)native.blur();
     requestAnimationFrame(()=>{
       const current=selectedSource?api.getSceneElements().find(e=>e.id===selectedSource.id) || selectedSource:null;
-      setSession({source:current,blocks,start:from,end:to,selectAll:!native,initialCommand:(selectedSource?.customData?.richNote || (native && from===to)) && command?command:undefined});
+      setSession({source:current,blocks,start:from,end:to,selectAll:!native&&!point,point,initialCommand:(selectedSource?.customData?.richNote || (native && from===to)) && command?command:undefined});
       onStatus('直接编辑画布文字 · 选区格式会自动保存');
     });
   }
+  useEffect(()=>{
+    let frame=0;
+    const double=(event:MouseEvent)=>{
+      if(!(event.target instanceof Element)||!event.target.matches('.excalidraw canvas'))return;
+      const x=event.clientX,y=event.clientY;
+      cancelAnimationFrame(frame);
+      frame=requestAnimationFrame(()=>{frame=requestAnimationFrame(()=>{
+        const textarea=document.querySelector<HTMLTextAreaElement>('textarea.excalidraw-wysiwyg');
+        if(textarea)placeTextareaCaret(textarea,x,y);
+      });});
+    };
+    document.addEventListener('dblclick',double,true);
+    return()=>{document.removeEventListener('dblclick',double,true);cancelAnimationFrame(frame);};
+  },[]);
   useEffect(()=>{
     if(!api)return;
     const double=(event:MouseEvent)=>{
       if(!source?.customData?.richNote || !(event.target instanceof Element) || !event.target.closest('.excalidraw') || event.target.closest('.selected-shape-actions'))return;
       const app=api.getAppState(),x=(event.clientX-app.offsetLeft)/app.zoom.value-app.scrollX,y=(event.clientY-app.offsetTop)/app.zoom.value-app.scrollY;
       if(x<source.x || x>source.x+source.width || y<source.y || y>source.y+source.height)return;
-      event.preventDefault();event.stopPropagation();start();
+      event.preventDefault();event.stopPropagation();start(undefined,{x:event.clientX,y:event.clientY});
     };
     document.addEventListener('dblclick',double,true);return()=>document.removeEventListener('dblclick',double,true);
   },[api,source,session]);
@@ -106,11 +121,18 @@ const InlineText=forwardRef<Handle,{api:ExcalidrawImperativeAPI;session:Session;
     if(session.initialCommand)format(session.initialCommand);
     else if(session.blocks.some(b=>b.type!=='paragraph' || b.runs?.some((r:any)=>r.bold || r.underline || r.highlight)))queue();
     const locate=()=>{const app=api.getAppState(),s=source.current;setPlacement({left:((s?.x ?? -app.scrollX+180)+app.scrollX)*app.zoom.value+app.offsetLeft,top:((s?.y ?? -app.scrollY+100)+app.scrollY)*app.zoom.value+app.offsetTop,zoom:app.zoom.value,angle:s?.angle || 0});};
-    locate();const position=setInterval(locate,150);
+    locate();
+    const caretFrame=session.point?requestAnimationFrame(()=>{
+      if(!element.current)return;
+      const point=session.point!;
+      range.current=placeContentCaret(element.current,point.x,point.y);
+      if(!range.current){const r=document.createRange();r.selectNodeContents(element.current);r.collapse(false);range.current=r;restore();}
+    }):0;
+    const position=setInterval(locate,150);
     const outside=(event:PointerEvent)=>{const target=event.target as Element;if(element.current?.contains(target) || target.closest('.nm-format'))return;void finish();};
     document.addEventListener('pointerdown',outside,true);
     const warn=(event:BeforeUnloadEvent)=>{if(changed.current || busy.current){event.preventDefault();event.returnValue='';}};window.addEventListener('beforeunload',warn);
-    return()=>{clearInterval(position);document.removeEventListener('pointerdown',outside,true);window.removeEventListener('beforeunload',warn);if(timer.current)clearTimeout(timer.current);};
+    return()=>{cancelAnimationFrame(caretFrame);clearInterval(position);document.removeEventListener('pointerdown',outside,true);window.removeEventListener('beforeunload',warn);if(timer.current)clearTimeout(timer.current);};
   },[]);
   return createPortal(<div ref={element} className="inline-rich-editor" role="textbox" aria-label="画布文字编辑" aria-multiline="true" contentEditable suppressContentEditableWarning
     style={{left:placement.left,top:placement.top,width,fontSize:size,color,background:api.getAppState().viewBackgroundColor,filter:document.querySelector('.excalidraw canvas')?getComputedStyle(document.querySelector('.excalidraw canvas')!).filter:undefined,transform:`scale(${placement.zoom}) rotate(${placement.angle}rad)`}}
