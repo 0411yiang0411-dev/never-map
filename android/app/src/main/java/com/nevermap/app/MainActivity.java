@@ -98,7 +98,10 @@ public class MainActivity extends Activity {
         @Override public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
             if (!network.equals(active)) return;
             boolean now = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
-            if (now && !validated) requestSync();
+            if (now && !validated) {
+                requestSync();
+                if (updater != null) updater.onNetworkAvailable();
+            }
             validated = now;
         }
         @Override public void onLost(Network network) {
@@ -406,6 +409,7 @@ public class MainActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle state) { if(web!=null)web.saveState(state);super.onSaveInstanceState(state); }
     @Override protected void onPause() {
         foreground = false;
+        if (updater != null) updater.onPause();
         entryHandler.removeCallbacks(entryTimeout);
         entryHandler.removeCallbacks(resumeSync);
         if (web != null) {

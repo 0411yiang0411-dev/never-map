@@ -10,6 +10,19 @@ public final class UpdatePolicy {
     public static final long MAX_APK_BYTES = 32L * 1024 * 1024;
     private UpdatePolicy() {}
 
+    // Ignore the old updateLastAttempt timestamp: even a failed connection
+    // used to suppress the next check for an entire day.
+    static final long CHECK_INTERVAL = 15L * 60 * 1000;
+    static final long RETRY_INTERVAL = 3L * 60 * 1000;
+    static long delay(long now, long lastSuccess) {
+        if (lastSuccess <= 0 || now < lastSuccess) return 0;
+        return Math.max(0, CHECK_INTERVAL - (now - lastSuccess));
+    }
+
+    static boolean shouldOffer(boolean manual, int version, int deferredVersion, long until, long now) {
+        return manual || version != deferredVersion || until <= now || until - now > 24L * 60 * 60 * 1000;
+    }
+
     public static boolean isRepositoryAsset(String value, String asset) {
         try {
             URI uri = new URI(value);

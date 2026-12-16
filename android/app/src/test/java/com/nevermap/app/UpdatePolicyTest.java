@@ -27,4 +27,20 @@ public class UpdatePolicyTest {
         assertFalse(UpdatePolicy.acceptsArchive("com.nevermap.app",6,"com.nevermap.app",5,true));
         assertFalse(UpdatePolicy.acceptsArchive("com.nevermap.app",6,"com.nevermap.app",6,false));
     }
+    @Test public void schedulesFromSuccessfulChecksOnlyAndHandlesClockChanges(){
+        long now=20000000L;
+        assertEquals(0,UpdatePolicy.delay(now,0));
+        assertEquals(0,UpdatePolicy.delay(now,now+1));
+        assertEquals(0,UpdatePolicy.delay(now,now-UpdatePolicy.CHECK_INTERVAL));
+        assertEquals(1500L,UpdatePolicy.delay(now,now-UpdatePolicy.CHECK_INTERVAL+1500));
+        assertTrue(UpdatePolicy.RETRY_INTERVAL<UpdatePolicy.CHECK_INTERVAL);
+    }
+    @Test public void deferralIsPerVersionAndManualChecksAlwaysWin(){
+        long now=100000L;
+        assertFalse(UpdatePolicy.shouldOffer(false,11,11,now+1000,now));
+        assertTrue(UpdatePolicy.shouldOffer(true,11,11,now+1000,now));
+        assertTrue(UpdatePolicy.shouldOffer(false,12,11,now+1000,now));
+        assertTrue(UpdatePolicy.shouldOffer(false,11,11,now,now));
+        assertTrue(UpdatePolicy.shouldOffer(false,11,11,now+90000000L,now));
+    }
 }

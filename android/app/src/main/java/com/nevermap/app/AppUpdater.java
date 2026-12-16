@@ -8,6 +8,8 @@ import android.content.pm.PackageManager;
 import android.content.pm.Signature;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -38,7 +40,30 @@ final class AppUpdater {
     private File readyApk;
     private Release readyRelease;
     private boolean waitingPermission;
-    private static final long DAY=24L*60*60*1000;
+    private final Handler timer=new Handler(Looper.getMainLooper());
+    private final Runnable tick=this::automatic;
+    private boolean foreground,manualRequested;
+    private Release pendingOffer;
+    private void schedule(long delay){
+        timer.removeCallbacks(tick);
+        if(foreground&&!closed)timer.postDelayed(tick,delay);
+    }
+    private void automatic(){
+        if(closed||!foreground)return;
+        if(busy||waitingPermission||(dialog!=null&&dialog.isShowing())){
+            schedule(UpdatePolicy.RETRY_INTERVAL);
+            return;
+        }
+        if(pendingOffer!=null){
+            Release pending=pendingOffer;pendingOffer=null;
+            offer(pending);schedule(UpdatePolicy.CHECK_INTERVAL);return;
+        }
+        long success=activity.getPreferences(Activity.MODE_PRIVATE).getLong("updateLastSuccess",0);
+        long delay=UpdatePolicy.delay(System.currentTimeMillis(),success);
+        if(delay>0)schedule(delay);else check(false);
+    }
+    void onPause(){foreground=false;timer.removeCallbacks(tick);}
+    void onNetworkAvailable(){if(foreground&&!busy)schedule(1500);}
 
     private static final class Release {
         int code,minSdk;long size;String name,sha,url,notes;
@@ -55,30 +80,67 @@ final class AppUpdater {
     private void toast(String text){ui(()->Toast.makeText(activity,text,Toast.LENGTH_LONG).show());}
 
     void onResume(){
-        if(waitingPermission){waitingPermission=false;if(activity.getPackageManager().canRequestPackageInstalls())install();else showReady();return;}
-        long last=activity.getPreferences(Activity.MODE_PRIVATE).getLong("updateLastAttempt",0),now=System.currentTimeMillis();
-        if(!busy && (last==0||now-last>DAY||now<last))check(false);
+        foreground=true;
+        if(waitingPermission){
+            waitingPermission=false;
+            if(activity.getPackageManager().canRequestPackageInstalls())install();else showReady();
+            schedule(UpdatePolicy.RETRY_INTERVAL);
+            return;
+        }
+        automatic();
     }
     void check(boolean manual){
-        if(busy){if(manual)toast("正在检查或下载更新，请稍候");return;}
-        busy=true;cancelled=false;activity.getPreferences(Activity.MODE_PRIVATE).edit().putLong("updateLastAttempt",System.currentTimeMillis()).apply();
+        if(closed)return;
+        if(busy){
+            if(manual){
+                manualRequested=true;
+                toast("正在检查或下载更新，请稍候");
+            }
+            return;
+        }
+        timer.removeCallbacks(tick);
+        busy=true;cancelled=false;manualRequested=manual;
         if(manual)toast("正在检查更新…");
         network.execute(()->{
             try{
                 Release release=Release.parse(readSmall(UpdatePolicy.MANIFEST_URL));
-                if(release.code<=BuildConfig.VERSION_CODE){if(manual)toast("已是最新版（"+BuildConfig.VERSION_NAME+"）");return;}
-                if(release.minSdk>Build.VERSION.SDK_INT){if(manual)toast("发现新版，但此设备的安卓版本暂不支持");return;}
-                ui(()->offer(release));
-            }catch(Exception error){if(manual)toast("检查更新失败："+reason(error)+"。可以稍后重试，画布不受影响。");}
-            finally{busy=false;disconnect();}
+                disconnect();
+                ui(()->checked(release,null));
+            }catch(Exception error){
+                disconnect();
+                ui(()->checked(null,error));
+            }
         });
+    }
+    private void checked(Release release,Exception error){
+        busy=false;
+        boolean manual=manualRequested;
+        manualRequested=false;
+        if(error!=null){
+            if(manual)toast("检查更新失败："+reason(error)+"。可以稍后重试，画布不受影响。");
+            schedule(UpdatePolicy.RETRY_INTERVAL);
+            return;
+        }
+        android.content.SharedPreferences prefs=activity.getPreferences(Activity.MODE_PRIVATE);
+        long now=System.currentTimeMillis();
+        prefs.edit().putLong("updateLastSuccess",now).apply();
+        schedule(UpdatePolicy.CHECK_INTERVAL);
+        pendingOffer=null;
+        if(release.code<=BuildConfig.VERSION_CODE){if(manual)toast("已是最新版（"+BuildConfig.VERSION_NAME+"）");return;}
+        if(release.minSdk>Build.VERSION.SDK_INT){if(manual)toast("发现新版，但此设备的安卓版本暂不支持");return;}
+        if(!UpdatePolicy.shouldOffer(manual,release.code,prefs.getInt("deferredVersion",0),prefs.getLong("deferredUntil",0),now))return;
+        if(foreground)offer(release);else pendingOffer=release;
+    }
+    private void defer(Release release){
+        activity.getPreferences(Activity.MODE_PRIVATE).edit().putInt("deferredVersion",release.code)
+            .putLong("deferredUntil",System.currentTimeMillis()+24L*60*60*1000).apply();
     }
     private void offer(Release release){
         if(dialog!=null&&dialog.isShowing())return;
         if(readyRelease!=null&&readyApk!=null&&readyApk.isFile()&&readyRelease.code==release.code&&readyRelease.sha.equals(release.sha)){showReady();return;}
         dialog=new AlertDialog.Builder(activity).setTitle("发现新版 "+release.name)
             .setMessage("当前版本 "+BuildConfig.VERSION_NAME+"\n安装包约 "+String.format(java.util.Locale.ROOT,"%.1f",release.size/1048576.0)+" MB\n\n"+release.notes+"\n\n下载后由安卓系统确认覆盖安装，保留应用数据。")
-            .setNegativeButton("稍后",null).setPositiveButton("下载更新",(d,w)->download(release)).show();
+            .setNegativeButton("稍后",(d,w)->defer(release)).setOnCancelListener(d->defer(release)).setPositiveButton("下载更新",(d,w)->download(release)).show();
     }
     private void download(Release release){
         if(busy)return;busy=true;cancelled=false;
@@ -116,7 +178,7 @@ final class AppUpdater {
         if(readyApk==null||!readyApk.isFile()||readyRelease==null)return;
         dismiss();dialog=new AlertDialog.Builder(activity).setTitle("更新已准备好 · "+readyRelease.name)
             .setMessage("安装会重启应用。请先完成正在编辑的文字或表格，确认画布已保存或导出，再继续。\n\n将覆盖安装并保留本机画布与登录数据，无需卸载旧版。")
-            .setNegativeButton("稍后安装",null).setPositiveButton("继续安装",(d,w)->install()).show();
+            .setNegativeButton("稍后安装",(d,w)->defer(readyRelease)).setOnCancelListener(d->defer(readyRelease)).setPositiveButton("继续安装",(d,w)->install()).show();
     }
     private void install(){
         if(readyApk==null||!readyApk.isFile())return;
@@ -168,5 +230,5 @@ final class AppUpdater {
     private void cancelDownload(){cancelled=true;disconnect();}
     private void disconnect(){HttpURLConnection current=connection;connection=null;if(current!=null)current.disconnect();}
     private void dismiss(){if(dialog!=null){dialog.dismiss();dialog=null;}}
-    void close(){closed=true;cancelDownload();dismiss();network.shutdownNow();}
+    void close(){onPause();closed=true;cancelDownload();dismiss();network.shutdownNow();}
 }
