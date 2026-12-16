@@ -90,6 +90,7 @@ export default function Workspace() {
   const [authEpoch,setAuthEpoch]=useState(0);
   const [ready]=useState(true);
   const [panel,setPanel]=useState(false);
+  const [cloudPage,setCloudPage]=useState('连接');
   const [password,setPassword]=useState(shareToken || storedAccess());
   const [message,setMessage]=useState('正在连接…');
   const [working,setWorking]=useState(false);
@@ -232,6 +233,22 @@ export default function Workspace() {
       await refreshList();
     }finally{setWorking(false);}
   };
+  useEffect(()=>{
+    if(panel)setCloudPage(/两端有未同步|不同版本|冲突/.test(message)?'恢复':'连接');
+  },[panel]);
+  useEffect(()=>{
+    if(panel&&/两端有未同步|不同版本|冲突/.test(message))setCloudPage('恢复');
+  },[message]);
+  useEffect(()=>{
+    if(!panel)return;
+    const outside=(e:PointerEvent)=>{
+      if(e.target instanceof Element&&!e.target.closest('.nm-cloud-panel,.nm-state,.nm-sync-status')&&!working)setPanel(false);
+    };
+    const escape=(e:KeyboardEvent)=>{if(e.key==='Escape'){e.stopImmediatePropagation();setPanel(false);}};
+    window.addEventListener('pointerdown',outside,true);
+    window.addEventListener('keydown',escape,true);
+    return()=>{window.removeEventListener('pointerdown',outside,true);window.removeEventListener('keydown',escape,true);};
+  },[panel,working]);
   function authLost(){forgetAccess();connectedRef.current=false;setConnected(false);connectRetry.current=Infinity;setPanel(true);setMessage('登录已失效，请重新输入访问密码');}
   async function logout(){await board.current?.flushLocal();forgetAccess();connectedRef.current=false;setConnected(false);connectRetry.current=Infinity;setPassword('');setShareURL('');const hash=new URLSearchParams(location.hash.slice(1));hash.delete('share');history.replaceState(null,'',`${location.pathname}${location.search}${hash.size?'#'+hash:''}`);setMessage('已退出云端登录，本机画布仍保留');}
   async function switchCanvas(id:string) {
@@ -258,7 +275,9 @@ export default function Workspace() {
     {panel && <aside className="nm-cloud-panel" aria-label="云端与共享" onKeyDown={e=>{if(e.key==='Escape')setPanel(false);e.stopPropagation();}}>
       <button className="nm-dismiss" aria-label="关闭" onClick={()=>setPanel(false)}>×</button>
       <h2>{connected?'云端与共享':'连接个人画布'}</h2>
+      <div className="nm-cloud-tabs">{['连接',...(shareURL?['共享']:[]),'恢复'].map(t=><button key={t} aria-pressed={t===cloudPage} onClick={()=>setCloudPage(t)}>{t}</button>)}</div>
       <p role="status">{message}</p>
+      {cloudPage==='连接'&&<>
       {!connected&&<form onSubmit={e=>{e.preventDefault();void connect();}}>
         <label>个人访问密码<input type="password" placeholder="输入密码读取已有画布" value={password} onChange={e=>setPassword(e.target.value)} autoComplete="off"/></label>
         <button className="nm-primary" disabled={working||!password} type="submit">{working?'正在连接…':'连接并检查'}</button>
@@ -266,26 +285,24 @@ export default function Workspace() {
       </form>}
       {connected&&<button className="nm-primary" disabled={working} onClick={()=>void connect()}>连接并检查</button>}
       {progress && <div className="connection-progress" role="status"><progress value={progress.value} max={100}/><p>{progress.label}</p></div>}
-      {shareURL && <div className="share-link"><label>当前画布共享链接<input value={shareURL} readOnly onFocus={e=>e.currentTarget.select()}/></label><button onClick={async()=>{try{await navigator.clipboard.writeText(shareURL);setMessage('当前画布链接已复制');}catch{setMessage('请选中链接并手动复制');}}}>复制链接</button><small>链接持有人可编辑此工作区的画布。链接会直接打开当前选定画布。</small></div>}
-      <details open={/两端有未同步|不同版本|冲突/.test(message)||undefined}>
-        <summary>版本选择与恢复</summary>
+      {usage && <p>{usage.reason || '免费额度正常'} · 90% 提醒，99% 暂停。</p>}
+      {connected&&<button disabled={working} onClick={()=>void logout()}>退出云端登录</button>}
+      </>}
+      {cloudPage==='共享'&&shareURL && <div className="share-link"><label>当前画布共享链接<input value={shareURL} readOnly onFocus={e=>e.currentTarget.select()}/></label><button onClick={async()=>{try{await navigator.clipboard.writeText(shareURL);setMessage('当前画布链接已复制');}catch{setMessage('请选中链接并手动复制');}}}>复制链接</button><small>链接持有人可编辑此工作区的画布。链接会直接打开当前选定画布。</small></div>}
+      {cloudPage==='恢复'&&<div className="nm-recovery">
         <p>不同元素的修改会尝试自动合并。发生冲突时请先导出备份，再选择要保留的版本。</p>
         <button disabled={!connected || working} onClick={()=>void board.current?.readCloud()}>读取云端</button>
         <button disabled={!connected || working} onClick={()=>void board.current?.overwrite()}>以本机版本覆盖云端</button>
         <button disabled={working} onClick={()=>void board.current?.recover()}>恢复本机未同步备份</button>
         <button disabled={working} onClick={()=>void board.current?.recoverCloud()}>恢复覆盖前云端版本</button>
-      </details>
-      {usage && <p>{usage.reason || '免费额度正常'} · 90% 提醒，99% 暂停。</p>}
-      {connected&&<button disabled={working} onClick={()=>void logout()}>退出云端登录</button>}
+      </div>}
     </aside>}
     {dialog && <div className="canvas-name-modal"><form onSubmit={e=>{e.preventDefault();void submitName();}}><h2>{dialog==='new'?'新建画布':'重命名画布'}</h2><label>画布名称<input autoFocus maxLength={80} value={name} onChange={e=>setName(e.target.value)}/></label><div><button disabled={working || !name.trim()} type="submit">保存</button><button type="button" disabled={working} onClick={()=>setDialog(null)}>取消</button></div></form></div>}
-    {ready && <Board key={canvasId} ref={board} id={canvasId} name={selected?.name || '我的画布'} connected={connected} authEpoch={authEpoch} onAuthLost={authLost} locked={working} notebook={{list:canvases,folders:directory.folders||[],trash:directory.trash||[],onAction,preview,message,onFit:()=>board.current?.fitContents(),onSwitch:switchCanvas,onCloud:()=>setPanel(true),onSync:()=>void board.current?.overwrite(),onNew:()=>{setName('');setDialog('new');},onRename:()=>{setName(selected?.name||'我的画布');setDialog('rename');}}} menu={<MainMenu>
-      <MainMenu.Item className="nm-compact-cloud" onSelect={()=>setPanel(true)}>云端与共享</MainMenu.Item>
-      {connected&&<MainMenu.Item className="nm-compact-cloud" onSelect={()=>void board.current?.overwrite()}>以本机版本覆盖云端</MainMenu.Item>}
-      <MainMenu.Item onSelect={()=>void board.current?.exportDrawing().catch(e=>setMessage('导出失败 · '+e.message))}>导出备份</MainMenu.Item>
-      <MainMenu.Item onSelect={()=>void board.current?.exportPNG().catch(e=>setMessage('PNG 导出失败 · '+e.message))}>导出 PNG</MainMenu.Item>
+    {ready && <Board key={canvasId} ref={board} id={canvasId} name={selected?.name || '我的画布'} connected={connected} authEpoch={authEpoch} onAuthLost={authLost} locked={working} notebook={{list:canvases,folders:directory.folders||[],trash:directory.trash||[],onAction,preview,message,onFit:()=>board.current?.fitContents(),onSwitch:switchCanvas,onCloud:()=>setPanel(value=>!value),onSync:()=>void board.current?.overwrite(),onNew:()=>{setName('');setDialog('new');},onRename:()=>{setName(selected?.name||'我的画布');setDialog('rename');}}} menu={<MainMenu>
+      <MainMenu.Item icon={<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinejoin="round"><path d="M5 3h12l3 3v15H4V3h1zM8 3v6h8V3M8 21v-7h8v7"/></svg>} onSelect={()=>void board.current?.exportDrawing().catch(e=>setMessage('导出失败 · '+e.message))}>导出备份</MainMenu.Item>
+      <MainMenu.Item icon={<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinejoin="round"><path d="M3 4h18v16H3zM3 17l5-5 4 4 3-3 6 6M15 8a1.5 1.5 0 1 0 .1 0"/></svg>} onSelect={()=>void board.current?.exportPNG().catch(e=>setMessage('PNG 导出失败 · '+e.message))}>导出 PNG</MainMenu.Item>
       <MainMenu.DefaultItems.LoadScene/><MainMenu.Separator/>
-      {nativeBridge&&<MainMenu.Item onSelect={()=>nativeBridge.postMessage(JSON.stringify({type:'appMenu'}))}>应用菜单 / 检查更新</MainMenu.Item>}
+      {nativeBridge&&<MainMenu.Item onSelect={()=>nativeBridge.postMessage(JSON.stringify({type:'appMenu'}))}>应用与检查更新</MainMenu.Item>}
       <MainMenu.DefaultItems.ToggleTheme/>
       <MainMenu.DefaultItems.ChangeCanvasBackground/>
     </MainMenu>} onStatus={setMessage}/>}

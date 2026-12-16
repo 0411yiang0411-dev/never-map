@@ -1,5 +1,5 @@
 import {frameNotebook} from './notebook-viewport';
-import {useEffect, useRef, useState, type ReactNode} from 'react';
+import {useEffect, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
 import type {ExcalidrawImperativeAPI as Editor} from '@excalidraw/excalidraw/types';
 import {CaptureUpdateAction} from '@excalidraw/excalidraw';
 import {matchRows,searchRows} from './notebook-model.mjs';
@@ -51,7 +51,13 @@ export function Notebook({api,id,name,list,folders,trash,onAction,preview,messag
   const dialog=useRef<HTMLDialogElement>(null);
   const [tab,setTab]=useState<Tab|null>(null),[query,setQuery]=useState(''),[pinned,setPinned]=useState(pins);
   const [rows,setRows]=useState<ReturnType<typeof searchRows>>([]),[error,setError]=useState(''),[saving,setSaving]=useState(false);
-  const [limit,setLimit]=useState(50);
+  const [page,setPage]=useState(0);
+  const [height,setHeight]=useState(innerHeight);
+  useLayoutEffect(()=>{
+    const resize=()=>setHeight(innerHeight);
+    window.addEventListener('resize',resize);
+    return()=>window.removeEventListener('resize',resize);
+  },[]);
   const [focus,setFocus]=useState(false);
   const [touchEdit,setTouchEdit]=useState(()=>{try{return localStorage.getItem('nm-touch-edit')==='yes';}catch{return false;}});
   useEffect(()=>{
@@ -69,7 +75,7 @@ export function Notebook({api,id,name,list,folders,trash,onAction,preview,messag
   const input=useRef<HTMLInputElement>(null);
   const open=(t:Tab)=>{
     if(locked||!api||document.querySelector('.inline-rich-editor,.nm-table-inline,.nm-pen-preview,.canvas-name-modal')||api.getAppState().editingTextElement)return;
-    setTip('');setTab(t);setQuery('');setLimit(50);setError('');
+    setTip('');setTab(t);setQuery('');setPage(0);setError('');
     if(t==='查找'||t==='待办')setRows(searchRows(api.getSceneElements()));
   };
   useEffect(()=>{
@@ -133,6 +139,9 @@ export function Notebook({api,id,name,list,folders,trash,onAction,preview,messag
     setPinned(next);try{localStorage.setItem('nm-pins',JSON.stringify(next));}catch{setError('已在本次会话置顶');}
   };
   const found=tab==='查找'||tab==='待办'?matchRows(rows,query,tab==='待办') as typeof rows:[];
+  const size=Math.max(1,Math.min(8,Math.floor((height-(height<=510?190:height<=680?235:268)-(error?46:0))/42)));
+  const pages=Math.max(1,Math.ceil(found.length/size));
+  const current=Math.min(page,pages-1);
   const warning=/失败|错误|暂缓|暂停|冲突|两端|失效|上限|未恢复|需处理|请立即|异常|不同版本|请确认|请在云端|无法|检查失败|暂未恢复|尚未/.test(message);
   const state=warning?'warn':!online?'offline':!connected?'local':/已同步|与云端同步|云端已|已恢复原/.test(message)?'ok':/正在|稍后|等待|已排队/.test(message)?'pending':'ready';
   const label=({warn:'检查同步',offline:'离线',local:'本机',ok:'已同步',ready:'已连接',pending:'同步中'})[state];
@@ -154,15 +163,19 @@ export function Notebook({api,id,name,list,folders,trash,onAction,preview,messag
           {(['画布','查找','待办','插入'] as const).map(t=><button key={t} aria-pressed={tab===t} onClick={()=>open(t)}>{t}</button>)}
           <button className="nm-dismiss" aria-label="关闭笔记工具" onClick={hide}><Icon name="close"/></button>
         </div>
-        {tab!=='插入'&&<label className="nm-query"><Icon name="search"/><input ref={input} type="search" aria-label="关键词" placeholder={tab==='画布'?'搜索画布名称':tab==='待办'?'筛选本页待办':'查找本页文字、表格和笔记'} value={query} onChange={e=>{setQuery(e.target.value);setLimit(50);}} onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing&&found.length){e.preventDefault();e.stopPropagation();locate(found[0].target);}}}/></label>}
+        {tab!=='插入'&&<label className="nm-query"><Icon name="search"/><input ref={input} type="search" aria-label="关键词" placeholder={tab==='画布'?'搜索画布名称':tab==='待办'?'筛选本页待办':'查找本页文字、表格和笔记'} value={query} onChange={e=>{setQuery(e.target.value);setPage(0);}} onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing&&found.length){e.preventDefault();e.stopPropagation();locate(found[0].target);}}}/></label>}
         {error&&<p role="alert">{error}</p>}
         {tab==='画布'?<BoardLibrary id={id} list={list.length?list:[{id,name}]} folders={folders} trash={trash}
           query={query} pinned={pinned} connected={connected} locked={locked} onPin={togglePin}
           onSwitch={target=>{hide();onSwitch(target);}} preview={preview} onAction={onAction}/>:
         <div className="nm-book-list" key={tab+query}>
           {(tab==='查找'||tab==='待办')&&<>
-            <small>{tab==='待办'?found.filter(r=>r.done).length+' / '+found.length+' 已完成':'本页 '+found.length+' 条结果'}</small>
-            {found.slice(0,limit).map(row=><div className="nm-row" key={row.id+':'+row.block} data-done={row.done}>
+            <div className="nm-book-pages"><small>{tab==='待办'?found.filter(r=>r.done).length+' / '+found.length+' 已完成':'本页 '+found.length+' 条结果'}</small>
+              {pages>1&&<div><button aria-label="上一页结果" disabled={!current} onClick={()=>setPage(current-1)}>‹</button>
+              <small>{current+1} / {pages}</small>
+              <button aria-label="下一页结果" disabled={current+1>=pages} onClick={()=>setPage(current+1)}>›</button></div>}
+            </div>
+            {found.slice(current*size,current*size+size).map(row=><div className="nm-row" key={row.id+':'+row.block} data-done={row.done}>
               {row.type==='待办'&&<button className="nm-check" disabled={saving||locked} role="checkbox" aria-checked={row.done} aria-label={row.label} onClick={async()=>{
                 if(!api)return;setSaving(true);
                 try{await checkTask(api,row);setRows(searchRows(api.getSceneElements()));setError('');}
@@ -170,7 +183,6 @@ export function Notebook({api,id,name,list,folders,trash,onAction,preview,messag
               }}>{row.done?<Icon name="tick"/>:<span/>}</button>}
               <button className="nm-result" onClick={()=>locate(row.target)}>{row.type!=='待办'&&<small>{row.type}</small>}<span>{row.label}</span><Icon name="more"/></button>
             </div>)}
-            {found.length>limit&&<button onClick={()=>setLimit(limit+50)}>显示更多</button>}
             {!found.length&&<p>{query?'没有匹配的内容':tab==='待办'?'添加待办，或选中文字并使用「待办勾选」。':'本页还没有可查找的文字。'}</p>}
           </>}
           {tab==='插入'&&<div className="nm-templates">{templates.map(([type,title,desc])=>

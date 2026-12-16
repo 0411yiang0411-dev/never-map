@@ -13,7 +13,7 @@ export function frameNotebook(
 ): void {
   const previous = pending.get(api);
   if (previous !== undefined) cancelAnimationFrame(previous);
-  // Excalidraw mounts its selection inspector in the same React update as our dialog dismissal.
+  // Wait for closed dialogs and the active rail to finish laying out.
   pending.set(api, requestAnimationFrame(() => {
     pending.delete(api);
     const state = api.getAppState();
@@ -36,14 +36,9 @@ export function frameNotebook(
         b.bottom > offsetTop && b.top < offsetTop + height);
     for (const b of boxes('.excalidraw .App-toolbar.Island, .excalidraw .HintViewer'))
       top = Math.max(top,b.bottom);
-    for (const b of boxes('.excalidraw .App-bottom-bar .App-toolbar, .excalidraw .App-menu_bottom, .nm-notebook[data-dock-side=bottom], .nm-tip, .nm-sync-status'))
+    for (const b of boxes('.excalidraw .App-bottom-bar .App-toolbar, .excalidraw .App-menu_bottom, .nm-tip, .nm-sync-status'))
       bottom = Math.min(bottom,b.top);
     for (const b of boxes('.nm-notebook[data-dock-side=left]')) left=Math.max(left,b.right);
-    for (const b of boxes('.nm-notebook[data-dock-side=right]')) right=Math.min(right,b.left);
-    if (selected) {
-      for (const b of boxes('.excalidraw .App-menu__left'))
-        if (b.right < right && b.bottom > top && b.top < bottom) left = Math.max(left,b.right);
-    }
     for (const b of boxes('.excalidraw .sidebar'))
       if (b.left > left && b.bottom > top && b.top < bottom) right = Math.min(right,b.left);
 

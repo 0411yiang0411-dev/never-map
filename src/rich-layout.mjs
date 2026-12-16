@@ -4,22 +4,38 @@ export function modelHTML(blocks) {
     let text = escapeHTML(run.text || '').replace(/\n/g, '<br>');
     if (run.bold) text = `<strong>${text}</strong>`;
     if (run.underline) text = `<u>${text}</u>`;
-    if (run.highlight) text = `<mark>${text}</mark>`;
+    if (run.highlight) text = `<span style="background-color:#ffe58f">${text}</span>`;
     return text;
   }).join('') || '<br>';
+  // Match layoutNote: a contiguous ordered list counts from one even when
+  // imported blocks omit (or duplicate) the legacy per-item number.
+  let number = 0;
   return blocks.map(block => {
+    number = block.type === 'number' ? number + 1 : 0;
     if (block.type === 'rule') return '<hr>';
     const text = inline(block.runs);
     if (block.type === 'bullet') return `<ul><li>${text}</li></ul>`;
-    if (block.type === 'number') return `<ol start="${Math.max(1, Number(block.number) || 1)}"><li>${text}</li></ol>`;
+    if (block.type === 'number') return `<ol start="${number}"><li>${text}</li></ol>`;
     if (block.type === 'todo') return `<div data-todo="true"><input type="checkbox" contenteditable="false" ${block.checked ? 'checked' : ''}> <span>${text}</span></div>`;
     return `<div>${text}</div>`;
   }).join('');
 }
 
+// Numeric Excalidraw family ids are persisted, never arbitrary CSS from a
+// shared document. Standalone SVGs can fall back to the system's own fonts.
+export function noteFont(family) {
+  switch (family) {
+    case 1: case 5: return 'Excalifont,Xiaolai,KaiTi,cursive';
+    case 6: return 'Nunito,Arial,Microsoft YaHei,sans-serif';
+    case 7: return 'Lilita One,Impact,Arial Black,serif';
+    case 3: case 8: return 'Comic Shanns,Consolas,monospace';
+    default: return 'Arial,Microsoft YaHei,sans-serif';
+  }
+}
+
 /** @param {Array<any>} blocks
- * @param {{width?:number,fontSize?:number,color?:string,padding?:number,measure?:(char:string,bold:boolean,size:number)=>number}} options */
-export function layoutNote(blocks, {width = 440, fontSize = 22, color = '#1e1e1e', padding:requestedPadding=12, measure} = {}) {
+ * @param {{width?:number,fontSize?:number,fontFamily?:number,textAlign?:string,color?:string,padding?:number,measure?:(char:string,bold:boolean,size:number)=>number}} options */
+export function layoutNote(blocks, {width = 440, fontSize = 22, fontFamily = 2, textAlign = 'left', color = '#1e1e1e', padding:requestedPadding=12, measure} = {}) {
   width = Math.max(180, Math.min(1200, Number(width) || 440));
   fontSize = Math.max(12, Math.min(64, Number(fontSize) || 22));
   color = /^#[0-9a-f]{3,8}$/i.test(color) ? color : '#1e1e1e';
@@ -36,6 +52,20 @@ export function layoutNote(blocks, {width = 440, fontSize = 22, color = '#1e1e1e
     const prefix = block.type === 'bullet' ? '•' : block.type === 'number' ? `${number}.` : '';
     const indent = ['bullet', 'number', 'todo'].includes(block.type) ? fontSize * 1.6 : 0;
     let x = padding + indent;
+    let textStart = texts.length, shapeStart = shapes.length;
+    const endLine = () => {
+      const spare = Math.max(0, width - padding - x);
+      const shift = textAlign === 'center' ? spare / 2 : textAlign === 'right' ? spare : 0;
+      if (shift) {
+        const move = items => `<g transform="translate(${shift} 0)">${items.join('')}</g>`;
+        if (shapes.length > shapeStart) shapes.push(move(shapes.splice(shapeStart)));
+        if (texts.length > textStart) texts.push(move(texts.splice(textStart)));
+      }
+      textStart = texts.length;
+      shapeStart = shapes.length;
+      x = padding + indent;
+      y += lineHeight;
+    };
     if (prefix) texts.push(`<text x="${padding}" y="${y}" fill="${color}">${prefix}</text>`);
     if (block.type === 'todo') {
       const size = fontSize * .75, top = y - fontSize * .8;
@@ -44,9 +74,9 @@ export function layoutNote(blocks, {width = 440, fontSize = 22, color = '#1e1e1e
     }
     for (const run of block.runs || []) {
       for (const char of [...String(run.text || '')]) {
-        if (char === '\n') { x = padding + indent; y += lineHeight; continue; }
+        if (char === '\n') { endLine(); continue; }
         const w = Math.max(1, measure ? measure(char, !!run.bold, fontSize) : fontSize * .65);
-        if (x + w > width - padding && x > padding + indent) { x = padding + indent; y += lineHeight; }
+        if (x + w > width - padding && x > padding + indent) endLine();
         if (run.highlight) shapes.push(`<rect x="${x}" y="${y-fontSize}" width="${w+.5}" height="${fontSize*1.25}" rx="1" fill="#ffe58f"/>`);
         const ink = run.highlight ? '#262626' : color;
         texts.push(`<text x="${x}" y="${y}" fill="${ink}" font-weight="${run.bold ? 700 : 400}"${block.checked ? ' opacity="0.6"' : ''}>${escapeHTML(char)}</text>`);
@@ -54,9 +84,9 @@ export function layoutNote(blocks, {width = 440, fontSize = 22, color = '#1e1e1e
         x += w;
       }
     }
-    y += lineHeight;
+    endLine();
   }
   const height = Math.max(lineHeight + padding * 2, y - lineHeight + padding + fontSize * .4);
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><g font-family="Arial,Microsoft YaHei,sans-serif" font-size="${fontSize}">${shapes.join('')}${texts.join('')}</g></svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><g font-family="${noteFont(fontFamily)}" font-size="${fontSize}">${shapes.join('')}${texts.join('')}</g></svg>`;
   return { svg, width, height };
 }

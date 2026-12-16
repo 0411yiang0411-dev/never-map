@@ -47,14 +47,14 @@ export function parseTSV(text) {
   return normalizeTable({cells:rows,header:false});
 }
 export function toTSV(table){return table.cells.map(row=>row.map(value=>/[\t\r\n"]/.test(value)?'"'+value.replace(/"/g,'""')+'"':value).join('\t')).join('\r\n');}
-export function changeAxis(table,axis,index,remove=false) {
+export function changeAxis(table,axis,index,remove=false,before=false) {
   const result=normalizeTable(table);const rows=result.cells.length,cols=result.cells[0].length;
   if(remove && (axis==='row'?rows:cols)<=1)return result;
   const position=Math.max(0,Math.min(axis==='row'?rows-1:cols-1,index));
-  const at=remove?position:position+1;
+  const at=remove||before?position:position+1;
   if(axis==='row'){if(remove)result.cells.splice(at,1);else result.cells.splice(at,0,Array(cols).fill(''));}
   else for(const row of result.cells){if(remove)row.splice(at,1);else row.splice(at,0,'');}
-  if(axis==='row'){if(remove)result.rowHeights.splice(at,1);else result.rowHeights.splice(at,0,40);}
+  if(axis==='row'){if(remove)result.rowHeights.splice(at,1);else result.rowHeights.splice(at,0,result.rowHeights[position]);}
   else {if(remove)result.columnWidths.splice(at,1);else result.columnWidths.splice(at,0,result.columnWidths[position]);}
   result.merges=result.merges.flatMap(m=>{
     const start=axis==='row'?m.r:m.c,count=axis==='row'?m.rows:m.columns;
@@ -112,4 +112,12 @@ export function tableSVG(input,measure) {
     cell.lines.forEach((line,k)=>pieces.push(`<text x="${tx}" y="${y+10+size+k*size*1.5}" text-anchor="${align==='center'?'middle':align==='right'?'end':'start'}" font-weight="${(style.bold??(table.header&&r===0))?700:400}">${escapeHTML(line)}</text>`));
   });
   return {width,height,svg:`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><g font-family="Arial,Microsoft YaHei,sans-serif" font-size="${size}" fill="#252332">${pieces.join('')}</g></svg>`};
+}
+
+export function insertAtSelection(table,range,side){
+  const row=side==='top'||side==='bottom',before=side==='top'||side==='left';
+  const index=row?(before?range.r:range.endR):(before?range.c:range.endC);
+  const next=changeAxis(table,row?'row':'column',index,false,before);
+  const added=index+(before?0:1);
+  return {next,cell:row?[added,range.c]:[range.r,added]};
 }

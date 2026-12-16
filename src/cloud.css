@@ -7,4 +7,25 @@
 .share-link small{line-height:1.6;margin-top:8px}
 button:disabled{opacity:.5;cursor:wait}
 .canvas[data-loading=true]{pointer-events:none;opacity:.65}
-aside{max-height:calc(100dvh - 80px);overflow:auto}
+
+
+.nm-cloud-panel .nm-cloud-tabs{display:flex;padding:3px;gap:3px;background:var(--nm-tint);border-radius:11px;margin-top:12px}
+.nm-cloud-panel .nm-cloud-tabs button{flex:1;min-height:36px;margin:0;padding:5px}
+.nm-cloud-tabs button[aria-pressed=true]{background:var(--nm-sheet);color:var(--nm-accent);box-shadow:0 1px 4px #24244412}
+.nm-cloud-panel .nm-recovery{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.nm-cloud-panel .nm-recovery p{grid-column:1/-1;margin-top:0}
+.nm-cloud-panel .nm-recovery button{margin:0;background:var(--nm-tint);font-size:13px}
+.nm-cloud-panel .nm-recovery button:hover{background:var(--nm-selected)}
+@media(max-height:520px){
+  main .nm-cloud-panel{top:6px;right:8px;padding:10px 15px;width:min(450px,calc(100vw - 24px));max-height:none}
+  main .nm-cloud-panel .nm-cloud-tabs{margin-top:3px}
+  main .nm-cloud-panel h2{font-size:16px;margin:0}
+  main .nm-cloud-panel p{margin:5px 0}
+  main .nm-cloud-panel form{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+  main .nm-cloud-panel form label{grid-column:1/-1}
+  main .nm-cloud-panel form button{margin:0}
+  main .nm-cloud-panel :is(.share-link,.connection-progress){margin:4px 0;padding:5px}
+  main .nm-cloud-panel .share-link small{margin:2px 0}
+  main .nm-cloud-panel input{padding:6px;margin:4px 0}
+  main .nm-cloud-panel .share-link button{margin:0;min-height:30px;padding:2px}
+}

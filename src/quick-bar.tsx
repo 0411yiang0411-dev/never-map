@@ -42,7 +42,6 @@ export function QuickBar({api}:{api:Editor}){
   const [state,setState]=useState<Selection|null>(null);
   const [menu,setMenu]=useState<Menu>('main');
   const [background,setBackground]=useState(false);
-  const [details,setDetails]=useState(false);
   const holder=useRef<HTMLDivElement>(null);
   const previous=useRef('');
   const savedContext=useRef<ReturnType<Editor['getAppState']>['contextMenu']>(null);
@@ -57,23 +56,13 @@ export function QuickBar({api}:{api:Editor}){
     const a=api.getAppState();
     const room={left:a.offsetLeft+8,right:a.offsetLeft+a.width-8,top:a.offsetTop+8,bottom:a.offsetTop+a.height-8};
     const rect=(selector:string)=>document.querySelector<HTMLElement>(selector)?.getBoundingClientRect();
-    const top=rect('.excalidraw .App-toolbar.Island');
-    if(top?.width)room.top=Math.max(room.top,top.bottom+7);
-    const dock=document.querySelector<HTMLElement>('.nm-notebook');
+    const dock=rect('.nm-notebook');
     const obstacles=neighbours.current.slice();
-    if(dock){
-      const b=dock.getBoundingClientRect(),side=dock.dataset.dockSide;
-      if(side==='left')room.left=Math.max(room.left,b.right+6);
-      else if(side==='right')room.right=Math.min(room.right,b.left-6);
-      else if(side==='floating')obstacles.push([b.left-6,b.top-6,b.right+6,b.bottom+6]);
-      else if(b.width)room.bottom=Math.min(room.bottom,b.top-7);
-    }
+    if(dock?.width)room.left=Math.max(room.left,dock.right+6);
     for(const sel of ['.excalidraw .App-toolbar-content','.nm-sync-status[data-alert=true]']){
       const r=rect(sel);
       if(r?.width&&r.top>room.top)room.bottom=Math.min(room.bottom,r.top-7);
     }
-    const inspector=rect('.excalidraw .selected-shape-actions .App-menu__left');
-    if(inspector?.width)room.left=Math.max(room.left,inspector.right+8);
     const maxWidth=Math.max(40,room.right-room.left)+'px';
     if(bar.style.maxWidth!==maxWidth)bar.style.maxWidth=maxWidth;
     const pos=placeQuickBar(anchor.current,room,bar.offsetWidth,bar.offsetHeight,obstacles);
@@ -110,7 +99,7 @@ export function QuickBar({api}:{api:Editor}){
       const native=api.getAppState().contextMenu;
       if(!native)return;
       const hit=native.items.some((item:any)=>item.name==='duplicateSelection');
-      if(hit){savedContext.current=native;setDetails(false);setMenu('main');}
+      if(hit){savedContext.current=native;setMenu('main');}
       if(hit)api.updateScene({appState:{contextMenu:null},captureUpdate:never});
       else api.updateScene({appState:{contextMenu:null,selectedGroupIds:{},selectedElementIds:{},selectedLinearElement:null},captureUpdate:never});
     }
@@ -122,13 +111,23 @@ export function QuickBar({api}:{api:Editor}){
       const app=api.getAppState();
       const menu=app.contextMenu;
       if(!menu)showingExtras.current=false;
+      if(menu){
+        const labels:Record<string,string>={wrapSelectionInFrame:'放入画框',copyElementLink:'复制对象链接',
+          copyAsPng:'复制 PNG',copyAsSvg:'复制 SVG',linkToElement:'链接到对象',addToLibrary:'加入素材库',
+          sendBackward:'下移一层',bringForward:'上移一层',copyStyles:'复制样式',pasteStyles:'粘贴样式',
+          flipHorizontal:'水平翻转',flipVertical:'垂直翻转',toggleLinearEditor:'编辑线条'};
+        document.querySelectorAll<HTMLElement>('.excalidraw .context-menu li[data-testid]').forEach(row=>{
+          const label=labels[row.dataset.testid||''],node=row.querySelector('.context-menu-item__label');
+          if(label&&node&&node.textContent!==label)node.textContent=label;
+        });
+      }
       // Allow native hit testing (including rotated, locked and grouped shapes).
       // Save uncommon commands, then replace the tall popover with our single row.
       const elementMenu=menu?.items.some((item:any)=>item.name==='duplicateSelection');
       if(menu&&elementMenu&&!showingExtras.current){
         savedContext.current=menu;
         api.updateScene({appState:{contextMenu:null},captureUpdate:never});
-        setExtras(true);setMenu('main');setDetails(false);
+        setExtras(true);setMenu('main');
         if(app.activeTool.type!=='selection')api.setActiveTool({type:'selection'});
       }
       const suppressed=app.activeTool.type!=='selection'||app.viewModeEnabled||app.openDialog||
@@ -136,7 +135,7 @@ export function QuickBar({api}:{api:Editor}){
         app.resizingElement||app.isRotating||app.multiElement||app.newElement||app.selectionElement;
       if(suppressed||!Object.keys(app.selectedElementIds).length){
         if(previous.current){
-          previous.current='';setState(null);setMenu('main');setDetails(false);setExtras(false);savedContext.current=null;
+          previous.current='';setState(null);setMenu('main');setExtras(false);savedContext.current=null;
         }
         return;
       }
@@ -163,7 +162,7 @@ export function QuickBar({api}:{api:Editor}){
       }
       if(id!==previous.current){
         previous.current=id;
-        setMenu('main');setDetails(false);
+        setMenu('main');
         if(!elementMenu){savedContext.current=null;setExtras(false);}
         const canFill=roots.every((e:{type:string})=>['rectangle','ellipse','diamond'].includes(e.type));
         const photo=roots.some((e:{type:string})=>e.type==='image');
@@ -177,30 +176,29 @@ export function QuickBar({api}:{api:Editor}){
     });
     const escape=(event:KeyboardEvent)=>{
       if(event.key!=='Escape'||!holder.current||!holder.current.getClientRects().length)return;
-      if(holder.current.dataset.menu!=='main'||document.documentElement.dataset.nmQuick==='details'){
+      if(holder.current.dataset.menu!=='main'){
         event.preventDefault();event.stopImmediatePropagation();
-        setDetails(false);setMenu('main');
+        setMenu('main');
         document.querySelector<HTMLElement>('.canvas .excalidraw')?.focus({preventScroll:true});
       }
     };
     window.addEventListener('resize',request);
-    window.addEventListener('nm-dock-positioned',request);
     window.addEventListener('keydown',escape,true);
     refresh();
     return()=>{
       window.removeEventListener('pointerdown',down,true);window.removeEventListener('pointermove',move,true);
       window.removeEventListener('pointerup',tapEnd,true);window.removeEventListener('pointercancel',cancel,true);
-      dead=true;cancelAnimationFrame(frame);remove();window.removeEventListener('nm-dock-positioned',request);window.removeEventListener('resize',request);window.removeEventListener('keydown',escape,true);};
+      dead=true;cancelAnimationFrame(frame);remove();window.removeEventListener('resize',request);window.removeEventListener('keydown',escape,true);};
   },[api]);
   useLayoutEffect(()=>{
     const root=document.documentElement;
     if(state){
-      root.dataset.nmQuick=details?'details':'bar';position();
+      root.dataset.nmQuick='bar';position();
       const resize=new ResizeObserver(position);
       if(holder.current)resize.observe(holder.current);
       return()=>{delete root.dataset.nmQuick;resize.disconnect();};
     }
-  },[state,menu,details,extras]);
+  },[state,menu,extras]);
   if(!state)return null;
   function align(key:string){
     // Reuse the editor's own group-aware alignment and undo action. On small
@@ -236,22 +234,23 @@ export function QuickBar({api}:{api:Editor}){
   }
   function activate(key:string){
     if(key==='return'){setMenu('main');return;}
-    if(key==='more'||key==='align'){setDetails(false);setMenu(key);return;}
-    if(key==='style'&&!state?.photo&&!details){
+    if(key==='more'||key==='align'){setMenu(key);return;}
+    if(key==='style'&&!state?.photo){
       setBackground(!!state?.fill);setMenu('palette');return;
     }
     if(key==='style'||key==='params'){
       setMenu('main');
-      if(mobile())api.updateScene({appState:{openMenu:'shape'},captureUpdate:never});
-      else setDetails(d=>!d);
+      window.dispatchEvent(new Event('nm-dock-inspector'));
       return;
     }
     if(alignment.includes(key)){align(key);return;}
-    setMenu('main');setDetails(false);
+    setMenu('main');
     if(key==='branch'){window.dispatchEvent(new Event('nm-branch'));return;}
     if(key==='extra'&&savedContext.current){
       showingExtras.current=true;
-      api.updateScene({appState:{contextMenu:savedContext.current},captureUpdate:never});
+      const elsewhere=['duplicateSelection','deleteSelectedElements','group','ungroup','toggleElementLock','sendToBack','bringToFront','elementStats'];
+      const items=savedContext.current.items.filter(i=>i&&i!=='separator'&&!elsewhere.includes(i.name));
+      api.updateScene({appState:{contextMenu:{...savedContext.current,items}},captureUpdate:never});
       return;
     }
     runQuickAction(api,key);
@@ -269,7 +268,6 @@ export function QuickBar({api}:{api:Editor}){
       </div>;
       const [name,path]=commands[key];
       return <button key={key} type="button" data-command={key} aria-label={name} title={key==='duplicate'?'在画布上复制一份':name}
-        aria-pressed={key==='style'?details:undefined}
         onMouseDown={e=>e.preventDefault()} onClick={()=>activate(key)}>
         <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={key==='more'?3:1.7} strokeLinecap="round" strokeLinejoin="round"><path d={path}/></svg>
         {key!=='return'&&<span>{name}</span>}

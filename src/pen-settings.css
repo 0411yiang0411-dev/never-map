@@ -37,10 +37,6 @@
 }
 .nm-pen-colors span {display:block;width:21px;height:21px;border-radius:50%;box-shadow:0 0 0 1px #8882}
 .nm-pen-colors button[aria-pressed=true] span {outline:1.5px solid currentColor;outline-offset:3px}
-#nm-dock-pen .nm-pen-settings .nm-pen-more {
-  display:flex;align-items:center;justify-content:space-between;color:var(--ink-accent);
-  padding:0 2px;margin-top:4px;width:100%;
-}
 @media(hover:hover){
   #nm-dock-pen .nm-pen-settings button:hover {background:var(--ink-soft)}
 }
@@ -51,3 +47,16 @@
 .nm-pen-preview {position:fixed;inset:0;pointer-events:none;z-index:24}
 [data-nm-eraser] .excalidraw .HintViewer>span {display:none}
 [data-nm-eraser] .excalidraw .HintViewer::after {content:"只擦除手写笔迹，松开后生效";font-size:12px;color:var(--text-primary-color,#666)}
+
+.nm-pen-tabs{display:flex;gap:2px;background:var(--nm-tint);padding:3px;margin:6px 0 12px;border-radius:11px}
+.nm-pen-tabs button{flex:1}
+#nm-dock-pen .nm-pen-tabs button[aria-pressed=true]{background:var(--nm-sheet);box-shadow:0 1px 4px #24244412}
+.nm-pen-settings .nm-pen-toggle+small{margin-bottom:16px}
+@media(max-height:425px){
+ #nm-dock-pen{padding:4px 12px}
+ .nm-pen-settings .nm-pen-heading{height:28px}
+ .nm-pen-tabs{margin:3px 0}
+ #nm-dock-pen .nm-pen-settings button{min-height:32px}
+ .nm-pen-settings label,.nm-pen-settings .nm-pen-colors{margin-top:2px}
+ .nm-pen-settings input[type=range]{height:24px}
+}

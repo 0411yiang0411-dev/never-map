@@ -36,7 +36,16 @@ export function useToolLayout(mode:Mode,activate:(id:string)=>void){
   const [open,setOpen]=useState(false);
   const [failed,setFailed]=useState<Mode|null>(null);
   const dialogRef=useRef<HTMLDialogElement>(null);
-  const customize=useCallback(()=>setOpen(true),[]);
+  const [first,setFirst]=useState(0);
+  const [height,setHeight]=useState(innerHeight);
+  const count=Math.max(1,Math.floor((height-(height<=360?155:203))/45));
+  const page=Math.floor(first/count);
+  useLayoutEffect(()=>{
+    const resize=()=>setHeight(innerHeight);
+    window.addEventListener('resize',resize);
+    return()=>window.removeEventListener('resize',resize);
+  },[]);
+  const customize=useCallback(()=>{setFirst(0);setOpen(true);},[]);
   useEffect(()=>{
     const modes:Mode[]=['computer','pen'];
     // Keep v1 intact for older clients. Keying each mode independently also
@@ -85,7 +94,7 @@ export function useToolLayout(mode:Mode,activate:(id:string)=>void){
   const move=(id:string,offset:number)=>{
     const next=moveTool(layout,id,offset);
     save(next);
-    requestAnimationFrame(()=>dialogRef.current?.querySelector('[data-row="'+id+'"]')?.scrollIntoView({block:'nearest'}));
+    setFirst(next.order.indexOf(id));
   };
   const dialog=open?createPortal(<dialog className="nm-tool-dialog" ref={dialogRef} aria-labelledby="nm-tool-title"
       onClose={()=>setOpen(false)} onClick={event=>{if(event.target===event.currentTarget)event.currentTarget.close();}}>
@@ -95,9 +104,10 @@ export function useToolLayout(mode:Mode,activate:(id:string)=>void){
           <button type="button" aria-label="关闭工具栏设置" onClick={()=>dialogRef.current?.close()}><ToolIcon name="close"/></button>
         </div>
         <p>箭头调序，眼睛控制快捷栏显示。点工具名称可直接使用。</p>
-        <div className="nm-tool-scroll">
+        <div className="nm-tool-list">
           <ol aria-label="工具排列顺序">
-            {layout.order.map((id,index)=>{
+            {layout.order.slice(page*count,(page+1)*count).map((id,offset)=>{
+              const index=page*count+offset;
               const tool=tools.get(id)!,hidden=layout.hidden.includes(id);
               const label=(hidden?'显示':'隐藏')+tool.label;
               return <li key={id} data-row={id} data-hidden={hidden}>
@@ -110,6 +120,11 @@ export function useToolLayout(mode:Mode,activate:(id:string)=>void){
             })}
           </ol>
         </div>
+        {count<layout.order.length&&<div className="nm-tool-pages">
+          <button type="button" disabled={!page} onClick={()=>setFirst((page-1)*count)}>上一页</button>
+          <small>{page+1} / {Math.ceil(layout.order.length/count)}</small>
+          <button type="button" disabled={(page+1)*count>=layout.order.length} onClick={()=>setFirst((page+1)*count)}>下一页</button>
+        </div>}
         <div className="nm-tool-foot">
           <button type="button" onClick={()=>save(defaultTools(mode))}>恢复默认</button>
           <small role="status">{failed===mode?'仅此次有效':'仅保存到本机'}</small>

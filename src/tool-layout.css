@@ -24,7 +24,9 @@
 .nm-tool-dialog button:focus-visible{
   outline:2px solid var(--nm-accent);outline-offset:-2px;
 }
-.nm-tool-scroll{overflow:auto;overscroll-behavior:contain;min-height:0;scrollbar-width:thin}
+.nm-tool-pages{display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--nm-rule)}
+.nm-tool-pages button{color:var(--nm-accent);font-size:13px}
+@media(max-width:380px){.nm-tool-dialog li small{display:none}.nm-tool-foot small{font-size:11px}}
 .nm-tool-dialog ol{list-style:none;padding:0;margin:0}
 .nm-tool-dialog li{border-top:1px solid var(--nm-rule);gap:3px;padding:2px 0}
 .nm-tool-dialog .nm-tool-label{flex:1;gap:10px;padding-left:5px;justify-content:flex-start;text-align:start}
@@ -48,3 +50,6 @@
   .nm-tool-dialog kbd{display:none}
 }
 @media(max-height:360px){.nm-tool-body>p{display:none}.nm-tool-body{padding:3px 12px}}
+
+@media(max-height:680px){.nm-tool-body>p{display:none}}
+@media(max-height:360px){.nm-tool-dialog .nm-tool-body{max-height:none}.nm-tool-foot{padding-top:3px}}

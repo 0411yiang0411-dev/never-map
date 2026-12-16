@@ -1,4 +1,5 @@
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
+import {boardPage,readBoardView,saveBoardView} from './board-library-model.mjs';
 import './board-library.css';
 
 type Board={id:string;name:string;folderId?:string|null;updatedAt?:string};
@@ -22,6 +23,12 @@ const shapes:Record<string,string>={
   restore:'M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v6l4 2',
   move:'M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v10H3zM8 13h8m-3-3 3 3-3 3',
   export:'M4 16v4h16v-4M12 3v12m-5-5 5 5 5-5',
+  list:'M8 6h13M8 12h13M8 18h13M3 6h.5M3 12h.5M3 18h.5',
+  edit:'m14 5 5 5M5 14 16 3q1-1 2 0l3 3q1 1 0 2L10 19l-7 2z',
+  first:'M7 5v14m10-13-6 6 6 6',
+  prev:'m15 6-6 6 6 6',
+  next:'m9 6 6 6-6 6',
+  last:'M17 5v14M7 6l6 6-6 6',
   all:'M3 3h7v7H3zm11 0h7v7h-7zM3 14h7v7H3zm11 0h7v7h-7z'
 };
 function Glyph({name,size=18}:{name:string;size?:number}){
@@ -42,8 +49,10 @@ export function BoardLibrary(props:Props){
   const [edit,setEdit]=useState<Edit|null>(null);
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
   const [online,setOnline]=useState(()=>navigator.onLine);
-  const [limit,setLimit]=useState(36);
-  const modal=useRef<HTMLDialogElement>(null),scroll=useRef<HTMLDivElement>(null);
+  const [view,setView]=useState<'gallery'|'list'>(()=>readBoardView());
+  const [anchor,setAnchor]=useState(0);
+  const [box,setBox]=useState({width:0,height:0});
+  const modal=useRef<HTMLDialogElement>(null),stage=useRef<HTMLDivElement>(null);
   const activeFolder=folders.find(item=>item.id===folder);
   const selected=activeFolder?.id||(folder===':none'?folder:'');
   const trashView=tab==='trash';
@@ -67,7 +76,30 @@ export function BoardLibrary(props:Props){
     window.addEventListener('online',check);window.addEventListener('offline',check);
     return()=>{window.removeEventListener('online',check);window.removeEventListener('offline',check);};
   },[]);
-  useEffect(()=>{setLimit(36);if(scroll.current)scroll.current.scrollTop=0;},[tab,selected,query]);
+  const count=trashView?deleted.length:filtered.length;
+  const {start,end,cols,gap,pager,inline,size,pages,page,rowHeight,compact}=boardPage(box.width,box.height,count,anchor,view);
+  useLayoutEffect(()=>{setAnchor(0);},[tab,selected,query]);
+  useLayoutEffect(()=>{
+    const node=stage.current;
+    if(!node)return;
+    const measure=()=>{
+      const width=node.clientWidth,height=node.clientHeight;
+      setBox(previous=>previous.width===width&&previous.height===height?previous:{width,height});
+    };
+    measure();
+    if(typeof ResizeObserver==='undefined'){
+      window.addEventListener('resize',measure);
+      return()=>window.removeEventListener('resize',measure);
+    }
+    const observer=new ResizeObserver(measure);
+    observer.observe(node);
+    return()=>observer.disconnect();
+  },[]);
+  function changeView(next:'gallery'|'list'){
+    setView(next);
+    setAnchor(start);
+    setError(saveBoardView(next)?'':'此设备无法保存视图偏好');
+  }
   useLayoutEffect(()=>{
     const node=modal.current;
     if(!node)return;
@@ -101,7 +133,7 @@ export function BoardLibrary(props:Props){
     try{await fn();}catch(e){setError(message(e));}
   };
   const choose=(key:typeof tab)=>{setTab(key);setFolder('');setError('');};
-  return <section className="nm-library" aria-label="画布目录" data-size={total<=1?'single':total<=2?'small':total<=6?'medium':'large'}>
+  return <section className="nm-library" aria-label="画布目录" data-view={view} data-size={total<=1?'single':total<=2?'small':total<=6?'medium':'large'}>
     <div className="nm-lib-filter">
       <nav aria-label="画布分类">
         {(['all','star','trash'] as const).map(item=><button key={item} type="button" aria-pressed={item===tab}
@@ -113,31 +145,39 @@ export function BoardLibrary(props:Props){
           <option value="">所有文件夹</option><option value=":none">未分类 ({grouped.get(':none')||0})</option>
           {folders.map(f=><option key={f.id} value={f.id}>{f.name} ({grouped.get(f.id)||0})</option>)}
         </select></label>
-        <button type="button" disabled={blocked||offline} onClick={()=>ask('newFolder')}><Glyph name="add"/>新建文件夹</button>
+        <button type="button" aria-label="新建文件夹" title="新建文件夹" disabled={blocked||offline} onClick={()=>ask('newFolder')}><Glyph name="add"/><span>新建文件夹</span></button>
+        {activeFolder&&<>
+          <button type="button" aria-label="重命名" title="重命名文件夹" disabled={blocked||offline} onClick={()=>ask('renameFolder',activeFolder,activeFolder.name)}><Glyph name="edit"/></button>
+          <button type="button" aria-label="删除文件夹" title="删除文件夹" disabled={blocked||offline} onClick={()=>ask('deleteFolder',activeFolder)}><Glyph name="trash"/></button>
+        </>}
       </div>}
+      <div className="nm-lib-view" role="group" aria-label="显示方式">
+        <button type="button" aria-pressed={view==='gallery'} onClick={()=>changeView('gallery')}><Glyph name="all" size={16}/>橱窗</button>
+        <button type="button" aria-pressed={view==='list'} onClick={()=>changeView('list')}><Glyph name="list" size={16}/>列表</button>
+      </div>
     </div>
-    {!trashView&&activeFolder&&<div className="nm-lib-folder-info">
-      <strong title={activeFolder.name}>{activeFolder.name}</strong>
-      <button type="button" disabled={blocked||offline} onClick={()=>ask('renameFolder',activeFolder,activeFolder.name)}>重命名</button>
-      <button type="button" disabled={blocked||offline} onClick={()=>ask('deleteFolder',activeFolder)}>删除文件夹</button>
-    </div>}
-    {offline&&<small className="nm-lib-note">{connected?'设备离线，联网后可整理画布和文件夹':'连接云端后可整理画布和文件夹'}</small>}
-    {error&&!edit&&<p className="nm-lib-error" role="alert">{error}</p>}
-    <div className="nm-lib-scroll" ref={scroll} aria-busy={busy}>
-      {trashView?deleted.slice(0,limit).map(item=><div key={item.id} className="nm-lib-deleted">
-        <Glyph name="file" size={24}/><div><strong>{item.name}</strong><small>{date(item.deletedAt)} 移入回收站</small></div>
-        <button type="button" disabled={blocked||offline} aria-label={'恢复'+item.name} onClick={()=>perform('restore',item.id)}><Glyph name="restore"/>恢复</button>
-      </div>):<div className="nm-lib-grid">
-        {filtered.slice(0,limit).map(board=>{
+    {offline&&(!error||edit)&&<small className="nm-lib-note">{connected?'设备离线，联网后可整理画布和文件夹':'连接云端后可整理画布和文件夹'}</small>}
+    {error&&!edit&&<p className="nm-lib-error" role="alert" title={error}>{error}</p>}
+    <div className="nm-lib-stage" ref={stage} aria-busy={busy} data-row={view==='list'||compact} data-inline={inline} data-tight={rowHeight<52}>
+      {count>0&&box.height>0&&<div className="nm-lib-grid" style={{gridTemplateColumns:'repeat('+cols+',minmax(0,1fr))',gridAutoRows:rowHeight,gap}}>
+        {trashView?deleted.slice(start,end).map(item=><article key={item.id} className="nm-lib-card nm-lib-deleted">
+          <div className="nm-lib-open">
+            <span className="nm-lib-thumb"><Glyph name="file" size={32}/></span>
+            <span className="nm-lib-caption"><strong title={item.name}>{item.name}</strong><small>{date(item.deletedAt)} 移入回收站</small></span>
+          </div>
+          <div className="nm-lib-tools"><button type="button" disabled={blocked||offline} aria-label={'恢复'+item.name} onClick={()=>perform('restore',item.id)}><Glyph name="restore"/>恢复</button></div>
+        </article>):filtered.slice(start,end).map(board=>{
           const current=board.id===id,star=stars.has(board.id),folderName=names.get(board.folderId||'')||'未分类';
           const unavailable=blocked||(!connected&&!current);
           return <article key={board.id} className="nm-lib-card" data-current={current} aria-label={board.name}>
-            <button type="button" className="nm-lib-open" aria-label={'打开'+board.name} disabled={unavailable}
+            <button type="button" className="nm-lib-open" aria-current={current?'page':undefined} aria-label={'打开'+board.name} disabled={unavailable}
               onClick={()=>localAction(()=>onSwitch(board.id))}>
-              <Thumbnail board={board} preview={preview}/>
+              {view==='gallery'?<Thumbnail board={board} preview={preview}/>:<Glyph name="file" size={21}/>}
+              <span className="nm-lib-caption">
+                <strong title={board.name}>{board.name}</strong>
+                <small>{folderName}{board.updatedAt&&' · '+date(board.updatedAt)}</small>
+              </span>
               {current&&<span className="nm-lib-current">当前</span>}
-              <strong title={board.name}>{board.name}</strong>
-              <small>{folderName}{board.updatedAt&&' · '+date(board.updatedAt)}</small>
             </button>
             <button type="button" className="nm-lib-star" aria-pressed={star} disabled={busy} title={star?'取消星标':'星标'}
               aria-label={(star?'取消星标':'星标')+board.name} onClick={()=>localAction(()=>onPin(board.id))}><Glyph name="star"/></button>
@@ -150,11 +190,17 @@ export function BoardLibrary(props:Props){
           </article>;
         })}
       </div>}
-      {!(trashView?deleted:filtered).length&&<div className="nm-lib-empty"><Glyph name={trashView?'trash':'folder'} size={32}/>
+      {!count&&<div className="nm-lib-empty"><Glyph name={trashView?'trash':'folder'} size={32}/>
         <strong>{key?'没有匹配的画布':trashView?'回收站为空':tab==='star'?'还没有星标画布':'这里还没有画布'}</strong>
         {tab==='star'&&!key&&<small>点画布右上角的星标，即可收藏。</small>}
       </div>}
-      {(trashView?deleted:filtered).length>limit&&<button type="button" className="nm-lib-load" onClick={()=>setLimit(n=>n+36)}>显示更多画布</button>}
+      {pages>1&&<nav className="nm-lib-pages" style={{height:pager}} aria-label={'画布翻页，第'+(page+1)+'页，共'+pages+'页'}>
+        {pages>4&&<button type="button" title="首页" aria-label="首页" disabled={!page} onClick={()=>setAnchor(0)}><Glyph name="first"/></button>}
+        <button type="button" aria-label="上一页" title="上一页" disabled={!page} onClick={()=>setAnchor(start-size)}><Glyph name="prev"/></button>
+        <span aria-live="polite" aria-atomic="true"><b>{page+1}</b> / {pages}</span>
+        <button type="button" aria-label="下一页" title="下一页" disabled={page+1===pages} onClick={()=>setAnchor(start+size)}><Glyph name="next"/></button>
+        {pages>4&&<button type="button" title="末页" aria-label="末页" disabled={page+1===pages} onClick={()=>setAnchor((pages-1)*size)}><Glyph name="last"/></button>}
+      </nav>}
     </div>
     {edit&&<dialog className="nm-lib-modal" ref={modal} aria-label={titles[edit.op]} onCancel={e=>{e.preventDefault();e.stopPropagation();cancel();}}>
       <form onSubmit={e=>{e.preventDefault();void perform(edit.op,edit.entry.id,edit.value);}}>
