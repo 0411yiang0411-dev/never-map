@@ -1,7 +1,7 @@
 .nm-format {
   --hit:36px; --pad:10px; --x:var(--nm-panel-x,72px);
   position:fixed; z-index:38; left:var(--x); top:10px;
-  width:min(252px,calc(100vw - var(--x) - 8px));
+  width:252px;
   padding:var(--pad); background:var(--nm-sheet); color:var(--nm-ink);
   border:1px solid var(--nm-rule); border-radius:15px; box-shadow:var(--nm-shadow);
   user-select:none; -webkit-tap-highlight-color:transparent; touch-action:manipulation;
@@ -23,7 +23,10 @@
 }
 .nm-type-title,.nm-type-row,.nm-type-switch {display:flex; align-items:center; gap:3px}
 .nm-type-title {margin:-3px -2px 0}
-.nm-type-title button:first-child {width:var(--hit); color:var(--nm-muted)}
+.nm-type-title .nm-type-open {
+  width:46px; font:600 16px/1 Arial,sans-serif; color:var(--nm-accent); gap:2px;
+}
+.nm-type-title .nm-type-open svg {width:12px; height:12px}
 .nm-type-title strong {flex:1; font-size:14px}
 .nm-type-title .nm-text-finish {padding:0 12px}
 .nm-type-group {display:grid; gap:4px; padding-top:8px; margin-top:8px; border-top:1px solid var(--nm-rule)}
@@ -49,8 +52,11 @@
 .nm-format[data-compact=true]:not([data-group="1"]) .nm-type-paragraph,
 .nm-format[data-compact=true]:not([data-group="2"]) .nm-type-rich {display:none}
 .nm-format[data-short=true] {--hit:30px; --pad:6px}
-.nm-format[data-collapsed=true] {width:auto; padding:3px; border-radius:12px}
-.nm-format .nm-type-open {width:40px; height:40px; font:600 17px/1 Arial,sans-serif; color:var(--nm-accent)}
+.nm-format[data-tight=true] {--hit:25px; --pad:4px}
+.nm-format[data-tight=true] .nm-type-switch {padding:1px; margin-top:1px}
+.nm-format[data-tight=true] .nm-type-group {gap:0; margin-top:1px}
+.nm-format[data-collapsed=true]:not([data-measuring]) {width:max-content; border-radius:12px}
+.nm-format[data-collapsed=true]:not([data-measuring]) :is(.nm-type-switch,.nm-type-group,.nm-type-title strong) {display:none}
 @media(pointer:coarse) and (min-height:270px) {
   .nm-format:not([data-short=true]) {--hit:40px}
 }

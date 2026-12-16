@@ -90,8 +90,9 @@ export function tableLayout(input,measure){
   const table=normalizeTable(input),size=table.fontSize,width=table.columnWidths.reduce((a,b)=>a+b,0),heights=[...table.rowHeights],cells=[];
   for(let r=0;r<table.cells.length;r++)for(let c=0;c<table.cells[0].length;c++){
     const owner=cellOwner(table,r,c);if(owner.r!==r||owner.c!==c)continue;
+    const bold=table.styles[r+':'+c]?.bold??(table.header&&r===0);
     const w=table.columnWidths.slice(c,c+owner.columns).reduce((a,b)=>a+b,0),lines=[];
-    for(const paragraph of table.cells[r][c].split(/\r?\n/)){let line='';for(const char of [...paragraph]){const next=line+char;if(line&&(measure?measure(next,size):next.length*size*.7)>w-20){lines.push(line);line=char;}else line=next;}lines.push(line);}
+    for(const paragraph of table.cells[r][c].split(/\r?\n/)){let line='';for(const char of [...paragraph]){const next=line+char;if(line&&(measure?measure(next,size,bold):next.length*size*.7)>w-20){lines.push(line);line=char;}else line=next;}lines.push(line);}
     const required=lines.length*size*1.5+20,current=heights.slice(r,r+owner.rows).reduce((a,b)=>a+b,0);
     if(required>current)heights[r+owner.rows-1]+=required-current;
     cells.push({...owner,lines,width:w});
@@ -109,9 +110,9 @@ export function tableSVG(input,measure) {
     pieces.push(`<rect x="${x}" y="${y}" width="${cell.width}" height="${cell.height}" fill="${fill}" stroke="#aaa6b7" stroke-width="1"/>`);
     const align=['left','center','right'].includes(style.align)?style.align:'left';
     const tx=align==='center'?x+cell.width/2:align==='right'?x+cell.width-10:x+10;
-    cell.lines.forEach((line,k)=>pieces.push(`<text x="${tx}" y="${y+10+size+k*size*1.5}" text-anchor="${align==='center'?'middle':align==='right'?'end':'start'}" font-weight="${(style.bold??(table.header&&r===0))?700:400}">${escapeHTML(line)}</text>`));
+    cell.lines.forEach((line,k)=>pieces.push(`<text x="${tx}" y="${y+10+Math.round(size*1.1)+k*size*1.5}" text-anchor="${align==='center'?'middle':align==='right'?'end':'start'}" font-weight="${(style.bold??(table.header&&r===0))?700:400}">${escapeHTML(line)}</text>`));
   });
-  return {width,height,svg:`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><g font-family="Arial,Microsoft YaHei,sans-serif" font-size="${size}" fill="#252332">${pieces.join('')}</g></svg>`};
+  return {width,height,svg:`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><g xml:space="preserve" font-family="Arial,Microsoft YaHei,sans-serif" font-size="${size}" fill="#252332">${pieces.join('')}</g></svg>`};
 }
 
 export function insertAtSelection(table,range,side){
@@ -120,4 +121,62 @@ export function insertAtSelection(table,range,side){
   const next=changeAxis(table,row?'row':'column',index,false,before);
   const added=index+(before?0:1);
   return {next,cell:row?[added,range.c]:[range.r,added]};
+}
+
+// Split available space proportionally, pinning tracks that would clip text.
+function tracks(weights,total,minimum){
+  const result=Array(weights.length);
+  let remaining=total,active=weights.map((_,index)=>index);
+  while(active.length){
+    const sum=active.reduce((n,i)=>n+weights[i],0);
+    const pinned=active.filter(i=>remaining*weights[i]/sum<minimum[i]-.00001);
+    if(!pinned.length){
+      for(const i of active)result[i]=remaining*weights[i]/sum;
+      break;
+    }
+    for(const i of pinned){result[i]=minimum[i];remaining-=minimum[i];}
+    active=active.filter(i=>result[i]===undefined);
+  }
+  return result.map((n,i)=>{
+    if(n>Math.max(800,minimum[i])+.001)throw new Error('单行或单列过大，请分别调整行高和列宽');
+    return Math.max(minimum[i],Math.round(n*10000)/10000);
+  });
+}
+
+// Scale the grid, never stretch a glyph. Resize logical tracks first and only
+// reduce the common font scale when text no longer fits the requested box.
+export function fitTableFrame(layout,target,measure){
+  const {table}=layout,width=target.sx*layout.width,height=target.sy*layout.height;
+  const cols=table.columnWidths,rows=layout.heights;
+  const normal=target.normalScale||Math.min(target.sx,target.sy);
+  let scale=Math.min(normal,width/(40*cols.length),height/((table.fontSize*1.5+20)*rows.length));
+  const minWidths=cols.map(()=>40);
+  let columnWidths=tracks(cols,width/scale,minWidths);
+  const minimum=tableLayout({...table,columnWidths,rowHeights:rows.map(()=>32)},measure);
+  if(minimum.height*scale>height+.0001){
+    scale=height/minimum.height;
+    columnWidths=tracks(columnWidths,width/scale,minWidths);
+  }
+  const rowHeights=tracks(rows,height/scale,minimum.heights);
+  const next=normalizeTable({...table,columnWidths,rowHeights});
+  return {table:next,frame:{...target,sx:scale,sy:scale,normalScale:normal}};
+}
+
+// Shared by the editor and the saved SVG. Match the actual weight of each cell.
+export function tableMeasure(){
+  const ctx=document.createElement('canvas').getContext('2d');
+  let current='';
+  const cache=new Map();
+  return (text,size,bold)=>{
+    const font=(bold?700:400)+' '+size+'px Arial,Microsoft YaHei,sans-serif';
+    if(font!==current){ctx.font=font;current=font;}
+    const key=font+'|'+text;
+    let width=cache.get(key);
+    if(width===undefined){
+      width=ctx.measureText(text).width;
+      if(cache.size>=4096)cache.clear();
+      cache.set(key,width);
+    }
+    return width;
+  };
 }

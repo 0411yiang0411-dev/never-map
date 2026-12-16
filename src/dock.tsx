@@ -4,6 +4,7 @@ import type {ExcalidrawImperativeAPI as Editor} from '@excalidraw/excalidraw/typ
 import {ToolIcon,useToolLayout} from './tool-layout';
 import {TOOLS} from './tool-layout-model.mjs';
 import './dock.css';
+import {useDockPosition} from './dock-position';
 import {StylePanel} from './style-panel';
 import {railLayout} from './rail-layout.mjs';
 import {useDockPanels} from './dock-panels';
@@ -58,20 +59,28 @@ const title=(id:string)=>id==='fit'?'定位全部内容':id==='table'?'插入表
 const defaultTool={computer:'selection',pen:'freedraw',drag:'hand'} as const;
 const noUndo=CaptureUpdateAction.NEVER;
 type Props={
-  api:Editor;state:string;name:string;locked:boolean;align:ReactNode;cloud:ReactNode;
+  api:Editor;book:string|null;hideBook:()=>void;connected:boolean;cloudOpen:boolean;state:string;name:string;locked:boolean;align:ReactNode;cloud:ReactNode;
   focus:boolean;touchEdit:boolean;onBoard:()=>void;onFit:()=>void;onSearch:()=>void;onTodos:()=>void;onInsert:()=>void;onTouch:()=>void;onFocus:()=>void;
 };
-export function Dock({api,state,name,locked,align,cloud,focus,touchEdit,onBoard,onFit,onSearch,onTodos,onInsert,onTouch,onFocus}:Props){
+export function Dock({api,book,hideBook,connected,cloudOpen,state,name,locked,align,cloud,focus,touchEdit,onBoard,onFit,onSearch,onTodos,onInsert,onTouch,onFocus}:Props){
   const [mode,setMode]=useState<Mode>('computer');
   const [panel,setPanel]=useState<Panel>(null);
   const [active,setActive]=useState('selection');
   const [fixed,setFixed]=useState(false);
-  const [height,setHeight]=useState(innerHeight);
+  const [[width,height],resizeTo]=useState([innerWidth,innerHeight]);
+  const [library,setLibrary]=useState(false);
+  const fileAtPress=useRef(false);
   const [file,setFile]=useState(false);
   const [color,setColor]=useState('#1e1e1e');
   const root=useRef<HTMLDivElement>(null);
-  useDockPanels(root,panel,file);
+  const {handle,vertical}=useDockPosition(root,()=>{
+    close();
+    if(book)hideBook();
+    if(library)api.toggleSidebar({name:'default',force:false});
+    document.querySelector<HTMLDialogElement>('.nm-tool-dialog[open]')?.close();
+  });
   const {layout,customize,dialog}=useToolLayout(mode==='pen'?'pen':'computer',activate);
+  useDockPanels(root,panel,file,cloudOpen,!!dialog);
   const mobile=()=>!!document.querySelector('.excalidraw--mobile');
   const setMenu=(openMenu:'canvas'|'shape'|null)=>api.updateScene({appState:{openMenu},captureUpdate:noUndo});
   function close(){
@@ -121,9 +130,10 @@ export function Dock({api,state,name,locked,align,cloud,focus,touchEdit,onBoard,
   useLayoutEffect(()=>{
     // Listen for keyboard shortcuts and for Excalidraw's automatic return to selection.
     // Avoid a React state update for every point of an ink stroke.
-    let prev='',prevColor='',prevMenu='',prevLock:boolean|undefined;
+    let prev='',prevColor='',prevMenu='',sidebar=false,prevLock:boolean|undefined;
     const changed=()=>{
       const a=api.getAppState(),tool=a.activeTool;
+      if(sidebar!==!!a.openSidebar){sidebar=!!a.openSidebar;setLibrary(sidebar);}
       const id=tool.type==='custom'?tool.customType:tool.type;
       if(id!==prev){
         prev=id;setActive(id);setPanel(null);
@@ -138,15 +148,19 @@ export function Dock({api,state,name,locked,align,cloud,focus,touchEdit,onBoard,
   },[api]);
   useEffect(()=>{
     const open=()=>inspect();
+    window.addEventListener('nm-close-tools',close);
+    const dismiss=()=>{if(panel==='inspector')setPanel(null);};
+    window.addEventListener('nm-dismiss-properties',dismiss);
     const more=()=>{close();customize();};
     window.addEventListener('nm-dock-inspector',open);
     window.addEventListener('nm-customize-tools',more);
-    return()=>{window.removeEventListener('nm-dock-inspector',open);window.removeEventListener('nm-customize-tools',more);};
+    return()=>{window.removeEventListener('nm-close-tools',close);window.removeEventListener('nm-dismiss-properties',dismiss);window.removeEventListener('nm-dock-inspector',open);window.removeEventListener('nm-customize-tools',more);};
   },[api,panel,customize]);
   useEffect(()=>{
     if(!panel&&!file)return;
     const outside=(e:PointerEvent)=>{
       if(!(e.target instanceof Element)||root.current?.contains(e.target))return;
+      if(panel==='inspector'&&e.target.closest('.nm-quick [data-command=params],.nm-quick [data-command=style]'))return;
       if(e.target.closest('.excalidraw .dropdown-menu,.excalidraw .popover,.excalidraw .color-picker-popover,.excalidraw .Dialog'))return;
       close();
     };
@@ -160,7 +174,7 @@ export function Dock({api,state,name,locked,align,cloud,focus,touchEdit,onBoard,
     return()=>{window.removeEventListener('pointerdown',outside,true);window.removeEventListener('keydown',esc,true);};
   },[api,panel,file]);
   useLayoutEffect(()=>{
-    const resize=()=>setHeight(innerHeight);
+    const resize=()=>resizeTo([innerWidth,innerHeight]);
     window.addEventListener('resize',resize);
     return()=>window.removeEventListener('resize',resize);
   },[]);
@@ -174,8 +188,8 @@ export function Dock({api,state,name,locked,align,cloud,focus,touchEdit,onBoard,
   const ids=focus?['freedraw','eraser']:mode==='drag'?['fit']:['selection',...layout.order.filter(id=>!layout.hidden.includes(id))];
   if(!focus&&!ids.includes(active)&&labels[active]&&mode!=='drag')ids.splice(1,0,active);
   const hasStyle=['rectangle','diamond','ellipse','arrow','line','text','freedraw'].includes(active);
-  const {visible,hit,columns}=railLayout(height,ids,active,hasStyle,focus);
-  const top=Math.min((height-705)/2,90,height-98-(visible.length+8+Number(hasStyle))*(hit+2));
+  const {visible,hit,columns,rows}=railLayout(height,ids,active,hasStyle,focus,vertical,width,connected);
+
   const toolButton=(id:string,inPanel=false)=>
     <button key={id} type="button" data-dock-tool={inPanel?undefined:id} data-catalog={inPanel?id:undefined}
       title={title(id)} aria-label={title(id)} aria-pressed={id===active||undefined}
@@ -183,14 +197,23 @@ export function Dock({api,state,name,locked,align,cloud,focus,touchEdit,onBoard,
   const focusButton=<button type="button" aria-label="专注书写" title={focus?'退出专注':'专注书写'} aria-pressed={focus}
     onClick={()=>{if(!focus)choose('pen');else close();onFocus();}}><Glyph id="focus"/></button>;
   return <>
-    <div ref={root} className="nm-notebook" data-dock-side="left" data-columns={columns}
-      style={{'--hit':hit+'px','--rail-top':top+'px'} as React.CSSProperties} data-state={state} data-mode={mode} data-focus={focus}
-      data-file={file} data-panel={panel||''} data-tool={active} data-expanded={!!panel||file} role="group" aria-label="画布工具栏">
-      <div className="nm-strip">
+    <div ref={root} className="nm-notebook" data-columns={columns} data-rows={rows} data-book={book??''}
+      style={{'--hit':hit+'px'} as React.CSSProperties} data-state={state} data-mode={mode} data-focus={focus}
+      data-file={file} data-panel={panel||''} data-tool={active} data-expanded={!!panel||file||!!book||!!dialog||library||cloudOpen} role="group" aria-label="画布工具栏">
+      <div className="nm-strip" onClickCapture={e=>{
+        const target=e.target as Element;
+        if(book&&!target.closest('.nm-open,.nm-find,.nm-todos'))hideBook();
+        if(dialog||library){
+          if(dialog)document.querySelector<HTMLDialogElement>('.nm-tool-dialog[open]')?.close();
+          if(library)api.toggleSidebar({name:'default',force:false});
+          if(target.closest('.nm-all')){e.preventDefault();e.stopPropagation();}
+        }
+      }}>
+        {handle}
         {!focus&&<>
-          <button disabled={locked} className="nm-open" title={name+' · 画布、查找和待办'} aria-label="画布与笔记" onClick={()=>{close();onBoard();}}><Glyph id="book"/><b>{name}</b></button>
-          <button className="nm-find" title="查找 (Ctrl / ⌘ K)" aria-label="查找" onClick={()=>{close();onSearch();}}><Glyph id="search"/></button>
-          <button className="nm-todos" title="待办" aria-label="待办" onClick={()=>{close();onTodos();}}><Glyph id="todos"/></button>
+          <button disabled={locked} className="nm-open" aria-expanded={book==='画布'} title={name+' · 画布、查找和待办'} aria-label="画布与笔记" onClick={()=>{close();onBoard();}}><Glyph id="book"/><b>{name}</b></button>
+          <button className="nm-find" aria-expanded={book==='查找'} title="查找 (Ctrl / ⌘ K)" aria-label="查找" onClick={()=>{close();onSearch();}}><Glyph id="search"/></button>
+          <button className="nm-todos" aria-expanded={book==='待办'} title="待办" aria-label="待办" onClick={()=>{close();onTodos();}}><Glyph id="todos"/></button>
           <i/>
           <button className="nm-mode-switch" aria-haspopup="true" aria-expanded={panel==='mode'} aria-label={'切换模式，当前为'+modes[mode][0]} title={modes[mode][0]+' · 切换模式'} onClick={()=>toggle('mode')}>
             <Glyph id={mode}/><b>{modes[mode][0]}</b><Glyph id="chevron"/>
@@ -201,10 +224,13 @@ export function Dock({api,state,name,locked,align,cloud,focus,touchEdit,onBoard,
           onClick={()=>active==='freedraw'?toggle('pen'):inspect()}><span style={{backgroundColor:color}}/><Glyph id="chevron"/></button>}
         {focus&&focusButton}
         {!focus&&<>
-          <button title="全部工具" className="nm-all" aria-label="全部工具" aria-expanded={panel==='tools'} onClick={()=>toggle('tools')}><Glyph id="tools"/></button>
+          <button title="全部工具" className="nm-all" aria-label="全部工具" aria-expanded={panel==='tools'||!!dialog||library||book==='插入'} onClick={()=>{if(book!=='插入')toggle('tools');}}><Glyph id="tools"/></button>
           <i/>
           <div className="nm-cloud-tools" onClickCapture={()=>close()}>{cloud}</div>
-          <button className="nm-file-button" title="文件与设置" aria-label="文件与设置" aria-expanded={file} onClick={()=>{setPanel(null);setMenu(file?null:'canvas');}}><Glyph id="menu"/></button>
+          <button className="nm-file-button" title="文件与设置" aria-label="文件与设置" aria-expanded={file} onPointerDown={()=>{fileAtPress.current=file;}} onClick={e=>{
+            const wasOpen=e.detail?fileAtPress.current:file;
+            fileAtPress.current=false;setPanel(null);setMenu(wasOpen?null:'canvas');
+          }}><Glyph id="menu"/></button>
         </>}
       </div>
       {panel==='mode'&&<div className="nm-fly nm-mode-picker" role="group" aria-label="操作模式">

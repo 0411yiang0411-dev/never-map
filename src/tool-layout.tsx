@@ -1,3 +1,4 @@
+import {dockSpace} from './dock-space';
 import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {TOOLS,TOOL_STORAGE,moveTool,toggleTool,readModeLayout,defaultTools,layoutKey} from './tool-layout-model.mjs';
@@ -41,9 +42,10 @@ export function useToolLayout(mode:Mode,activate:(id:string)=>void){
   const count=Math.max(1,Math.floor((height-(height<=360?155:203))/45));
   const page=Math.floor(first/count);
   useLayoutEffect(()=>{
-    const resize=()=>setHeight(innerHeight);
+    const resize=()=>{const r=dockSpace();setHeight(r.bottom-r.top);};
+    resize();window.addEventListener('nm-dock-positioned',resize);
     window.addEventListener('resize',resize);
-    return()=>window.removeEventListener('resize',resize);
+    return()=>{window.removeEventListener('resize',resize);window.removeEventListener('nm-dock-positioned',resize);};
   },[]);
   const customize=useCallback(()=>{setFirst(0);setOpen(true);},[]);
   useEffect(()=>{
@@ -72,7 +74,7 @@ export function useToolLayout(mode:Mode,activate:(id:string)=>void){
   useLayoutEffect(()=>{
     const node=dialogRef.current;
     if(!node||!open)return;
-    if(!node.open)node.showModal();
+    if(!node.open)node.show();
     const keys=(event:KeyboardEvent)=>{
       // Keep native toolbar shortcuts from firing behind the modal.
       if(event.key==='Escape'){event.preventDefault();node.close();}
@@ -96,7 +98,7 @@ export function useToolLayout(mode:Mode,activate:(id:string)=>void){
     save(next);
     setFirst(next.order.indexOf(id));
   };
-  const dialog=open?createPortal(<dialog className="nm-tool-dialog" ref={dialogRef} aria-labelledby="nm-tool-title"
+  const dialog=open?createPortal(<><div className="nm-dim" aria-hidden="true" onClick={()=>dialogRef.current?.close()}/><dialog className="nm-tool-dialog" ref={dialogRef} aria-labelledby="nm-tool-title"
       onClose={()=>setOpen(false)} onClick={event=>{if(event.target===event.currentTarget)event.currentTarget.close();}}>
       <div className="nm-tool-body">
         <div className="nm-tool-head">
@@ -131,6 +133,6 @@ export function useToolLayout(mode:Mode,activate:(id:string)=>void){
           <button type="button" className="nm-tool-done" onClick={()=>dialogRef.current?.close()}>完成</button>
         </div>
       </div>
-    </dialog>,document.body):null;
+    </dialog></>,document.body):null;
   return {layout,customize,dialog};
 }

@@ -66,7 +66,7 @@ export async function writeNote(api: ExcalidrawImperativeAPI, source: any, block
   const container: any = source?.containerId ? elements.find(e => e.id === source.containerId && !e.isDeleted) : null;
   const { color, fontFamily, textAlign } = style;
   const context = document.createElement('canvas').getContext('2d')!;
-  const rendered = layoutNote(blocks, { width, fontSize, fontFamily, textAlign, color, padding:inline?0:12,measure: (char: string, bold: boolean, size: number) => {
+  const rendered = layoutNote(blocks, { width, inline, fontSize, fontFamily, textAlign, color, padding:inline?0:12,measure: (char: string, bold: boolean, size: number) => {
     context.font = `${bold ? 700 : 400} ${size}px ${noteFont(fontFamily)}`; return context.measureText(char).width;
   }});
   const raw = new TextEncoder().encode(rendered.svg);
@@ -81,19 +81,30 @@ export async function writeNote(api: ExcalidrawImperativeAPI, source: any, block
   if (source && (!liveSource || liveSource.version !== source.version)) throw new Error('这段文本已更新，请重新选择后编辑，避免覆盖其他修改');
   api.addFiles([{ id: fileId as any, dataURL: dataURL as any, mimeType: 'image/svg+xml', created: Date.now() }]);
   const app = api.getAppState();
-  const x = source ? container && !inline ? container.x + 16 : source.x : origin?.x ?? (window.innerWidth / 2 - app.offsetLeft) / app.zoom.value - app.scrollX - width / 2;
+  const x = inline && source?.type === 'text' && origin ? origin.x :
+    source ? container && !inline ? container.x + 16 : source.x : origin?.x ?? (window.innerWidth / 2 - app.offsetLeft) / app.zoom.value - app.scrollX - width / 2;
   const y = source ? container && !inline ? container.y + 16 : source.y : origin?.y ?? (window.innerHeight / 2 - app.offsetTop) / app.zoom.value - app.scrollY - rendered.height / 2;
   const richNote = { blocks, width: rendered.width, fontSize, fontFamily, textAlign, color, formatVersion: 1,inline };
   const [fresh] = convertToExcalidrawElements([{ type: 'image', x, y, width: rendered.width, height: rendered.height, fileId, status: 'saved', scale: [1,1], customData: { richNote } } as any]);
   const image: any = source?.type === 'image' ? { ...current, width: rendered.width, height: rendered.height, fileId, customData: { ...current?.customData, richNote }, version: current!.version + 1, versionNonce: Math.floor(Math.random()*2147483647), updated: Date.now() } : { ...fresh, angle: source?.angle || 0, groupIds: source?.groupIds || [] };
+  // A simple standalone shape loses its native text binding when the content
+  // becomes an SVG. A normal Excalidraw group keeps the two parts movable.
+  // Do not change frames, existing groups, linked nodes or task cards.
+  const pair = container && ['rectangle','ellipse','diamond'].includes(container.type)
+    && !container.customData && !container.locked && !container.frameId && !container.groupIds?.length
+    && !source.frameId && !source.groupIds?.length && container.boundElements?.length===1
+    && container.boundElements[0].id===source.id;
+  if (pair) image.groupIds = [crypto.randomUUID()];
   const next = liveElements.map((e: any) => {
     if (source?.type === 'image' && e.id === source.id) return image;
     if (source?.type === 'text' && e.id === source.id) return { ...e, isDeleted: true, version: e.version + 1, versionNonce: Math.floor(Math.random()*2147483647), updated: Date.now() };
-    if (container && e.id === container.id) return { ...e, height: Math.max(e.height, rendered.height + 32), boundElements: e.boundElements?.filter((bound: any) => bound.id !== source.id), version: e.version + 1, versionNonce: Math.floor(Math.random()*2147483647), updated: Date.now() };
+    if (container && e.id === container.id) return { ...e, ...(pair ? {groupIds: image.groupIds} : {}), height: Math.max(e.height, rendered.height + 32), boundElements: e.boundElements?.filter((bound: any) => bound.id !== source.id), version: e.version + 1, versionNonce: Math.floor(Math.random()*2147483647), updated: Date.now() };
     return e;
   });
   if (source?.type !== 'image') next.push(image);
-  api.updateScene({ elements: next, appState: { selectedElementIds: { [image.id]: true } }, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
+  const selectedElementIds: Record<string,true> = pair ? { [image.id]: true, [container.id]: true } : { [image.id]: true };
+  api.updateScene({ elements: next, appState: { selectedElementIds,
+    selectedGroupIds: pair ? { [image.groupIds[0]]: true } : {} }, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
   return image;
 }
 

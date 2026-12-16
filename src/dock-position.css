@@ -1,0 +1,26 @@
+/* Position only the dock shell. Its popovers use viewport coordinates, so
+   transforms and containment must not be applied to this fixed parent. */
+.nm-notebook[data-dock-side] {
+  --dock-inset-t:env(safe-area-inset-top,0px);
+  --dock-inset-r:env(safe-area-inset-right,0px);
+  --dock-inset-b:env(safe-area-inset-bottom,0px);
+  --dock-inset-l:env(safe-area-inset-left,0px);
+  position:fixed;inset:var(--dock-top,8px) auto auto var(--dock-left,8px);
+  margin:0;transition:border-color .15s ease,box-shadow .15s ease;
+}
+.nm-notebook .nm-strip button.nm-dock-grip {
+  display:inline-flex;align-items:center;justify-content:center;
+  color:var(--nm-muted);padding:0;cursor:grab;touch-action:none;
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
+}
+.nm-dock-grip svg {opacity:.76;pointer-events:none}
+.nm-notebook:is([data-dock-side=left],[data-dock-side=right]) .nm-dock-grip svg {transform:rotate(90deg)}
+.nm-notebook[data-dragging] {
+  z-index:30;border-color:var(--nm-accent);box-shadow:0 8px 26px #19192e29,0 2px 8px #19192e16;
+}
+.nm-notebook[data-dragging] .nm-strip button.nm-dock-grip {
+  cursor:grabbing;background:var(--nm-selected);color:var(--nm-accent);
+}
+@media(prefers-reduced-motion:reduce) {
+  .nm-notebook[data-dock-side],.nm-notebook .nm-strip button.nm-dock-grip {transition:none}
+}

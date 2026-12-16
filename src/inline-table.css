@@ -1,7 +1,7 @@
 
-.nm-table-inline{position:fixed;z-index:25;transform-origin:top left;outline:1px solid var(--nm-accent);box-shadow:0 3px 15px #0002;touch-action:none}
+.nm-table-inline{position:fixed;z-index:17;transform-origin:top left;outline:1px solid var(--nm-accent);box-shadow:0 3px 15px #0002;touch-action:none}
 .nm-table-cells{position:absolute;inset:0}
-.nm-table-cells textarea{position:absolute;box-sizing:border-box;display:block;border:1px solid #aaa6b7;border-radius:0;padding:9px;resize:none;outline:none;overflow:hidden;color:#252332;font-family:Arial,'Microsoft YaHei',sans-serif;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-all;touch-action:none}
+.nm-table-cells textarea{position:absolute;box-sizing:border-box;display:block;border:1px solid #aaa6b7;border-radius:0;padding:9px;resize:none;outline:none;overflow:hidden;color:#252332;font-family:Arial,'Microsoft YaHei',sans-serif;line-height:1.5;white-space:break-spaces;line-break:anywhere;overflow-wrap:anywhere;word-break:break-all;touch-action:none;-webkit-text-size-adjust:none;text-size-adjust:none}
 .nm-table-cells textarea.selected{outline:2px solid #6965db;outline-offset:-2px;z-index:1}
 .nm-table-col-resize,.nm-table-row-resize,.nm-table-edge{position:absolute;z-index:3;touch-action:none;user-select:none;-webkit-user-select:none}
 .nm-table-col-resize{cursor:col-resize;transform:translateX(-50%)}

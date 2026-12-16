@@ -1,8 +1,9 @@
-import React,{useEffect,useState} from 'react';
+import React,{useEffect,useRef,useState} from 'react';
 import {frameBox,tableDelta,tableSpot} from './table-navigation.mjs';
 import {CaptureUpdateAction,convertToExcalidrawElements} from '@excalidraw/excalidraw';
 import type {ExcalidrawImperativeAPI} from '@excalidraw/excalidraw/types';
-import {normalizeTable,parseTSV,tableSVG} from './table-model.mjs';
+import {dockSpace} from './dock-space';
+import {normalizeTable,parseTSV,tableSVG,tableMeasure} from './table-model.mjs';
 import './table-tools.css';
 import {InlineTable} from './inline-table';
 
@@ -31,21 +32,27 @@ export function clipboardTable(html:string,text:string) {
   }
   return parseTSV(text);
 }
-export async function writeTable(api:ExcalidrawImperativeAPI,source:any,model:any,select=true,frame?:{x:number;y:number;sx:number;sy:number;angle:number},autoPlace=false) {
-  const table=normalizeTable(model),ctx=document.createElement('canvas').getContext('2d')!;
-  const rendered=tableSVG(table,(text:string,size:number)=>{ctx.font=`700 ${size}px Arial,Microsoft YaHei,sans-serif`;return ctx.measureText(text).width;});
+function insertionRoom(){
+  const {left,top,right,bottom}=dockSpace();
+  return {x:(left+right)/2,y:(top+bottom)/2+(bottom-top<510?22:0),width:right-left-64,height:bottom-top-108};
+}
+
+export async function writeTable(api:ExcalidrawImperativeAPI,source:any,model:any,select=true,frame?:{x:number;y:number;sx:number;sy:number;angle:number;normalScale?:number},autoPlace=false) {
+  const table=normalizeTable(model);
+  const rendered=tableSVG(table,tableMeasure());
   const bytes=new TextEncoder().encode(rendered.svg);if(bytes.byteLength>1900000)throw new Error('表格过大，请拆分后保存');
   const fileId=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(n=>n.toString(16).padStart(2,'0')).join('');
   const dataURL=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result as string);reader.onerror=reject;reader.readAsDataURL(new Blob([rendered.svg],{type:'image/svg+xml'}));});
   const elements=api.getSceneElementsIncludingDeleted();const live=source && elements.find(e=>e.id===source.id&&!e.isDeleted);
   if(source&&(!live||live.version!==source.version||live.versionNonce!==source.versionNonce))throw new Error('表格已被更新，请重新打开，避免覆盖其他修改');
   const app=api.getAppState();
-  const stored={...table,layoutWidth:rendered.width,layoutHeight:rendered.height};
+  const stored={...table,layoutWidth:rendered.width,layoutHeight:rendered.height,normalScale:frame?.normalScale||1};
   const prior:any=live?.customData?.richTable;
   const sx=live?live.width/(prior.layoutWidth || prior.columnWidths?.reduce((a:number,b:number)=>a+b,0) || prior.cells[0].length*prior.columnWidth):1;
   const sy=live?live.height/(prior.layoutHeight || tableSVG(prior).height):1;
-  const origin={x:(window.innerWidth/2-app.offsetLeft)/app.zoom.value-app.scrollX-rendered.width/2,
-    y:(window.innerHeight/2-app.offsetTop)/app.zoom.value-app.scrollY-Math.min(rendered.height/2,250)};
+  const center=autoPlace?insertionRoom():{x:window.innerWidth/2,y:window.innerHeight/2};
+  const origin={x:(center.x-app.offsetLeft)/app.zoom.value-app.scrollX-rendered.width/2,
+    y:(center.y-app.offsetTop)/app.zoom.value-app.scrollY-Math.min(rendered.height/2,250)};
   const point=autoPlace?tableSpot({...origin,width:rendered.width,height:rendered.height},elements,38/app.zoom.value):origin;
   const [fresh]=convertToExcalidrawElements([{type:'image',...point,width:rendered.width,height:rendered.height,
     fileId,status:'saved',scale:[1,1],customData:{richTable:stored}} as any]);
@@ -76,6 +83,7 @@ export async function handleTablePaste(api:ExcalidrawImperativeAPI|null,event:Cl
 }
 
 export function TableTools({api,selection,onStatus}:{api:ExcalidrawImperativeAPI|null;selection:{id:string;version:number}|null;onStatus:(s:string)=>void}) {
+  const creating=useRef(false);
   const [editing,setEditing]=useState<{source:any;table:any;at?:{x:number;y:number}}|null>(null);
   function edit(source:any,table:any,at?:{x:number;y:number}){
     api?.updateScene({appState:{selectedElementIds:{}},captureUpdate:CaptureUpdateAction.NEVER});
@@ -103,19 +111,28 @@ export function TableTools({api,selection,onStatus}:{api:ExcalidrawImperativeAPI
     return()=>{document.removeEventListener('paste',paste,true);document.removeEventListener('dblclick',double,true);};
   },[api,onStatus]);
   return <>
-    <button className="nm-table-tool" aria-label="插入表格" title="插入表格" disabled={!api} onClick={async()=>{if(!api)return;try{const table=normalizeTable({cells:Array.from({length:4},()=>Array(3).fill('')),header:true});const created=await writeTable(api,null,table,true,undefined,true);
+    <button className="nm-table-tool" aria-label="插入表格" title="插入表格" disabled={!api} onClick={async()=>{
+      if(!api||creating.current)return;
+      if(editing){document.querySelector<HTMLButtonElement>('.nm-table-done')?.click();return;}
+      creating.current=true;
+      try{
+        const table=normalizeTable({cells:Array.from({length:4},()=>Array(3).fill('')),header:true});
+        const created=await writeTable(api,null,table,true,undefined,true);
         const view=api.getAppState();
-        const left=(document.querySelector('.nm-notebook')?.getBoundingClientRect().right||54)+4;
-        const moved=Math.abs((created.x+created.width/2+view.scrollX)*view.zoom.value-view.width/2)>1||
-          Math.abs((created.y+created.height/2+view.scrollY)*view.zoom.value-view.height/2)>1;
-        if(moved||created.width*view.zoom.value>view.width-2*(left+38)||created.height*view.zoom.value>view.height-144){
-          const zoom=Math.max(.1,Math.min(view.zoom.value,(view.width-left-76)/created.width,(view.height-120)/created.height));
+        const room=insertionRoom(),x=room.x-view.offsetLeft,y=room.y-view.offsetTop;
+        const moved=Math.abs((created.x+created.width/2+view.scrollX)*view.zoom.value-x)>1||
+          Math.abs((created.y+created.height/2+view.scrollY)*view.zoom.value-y)>1;
+        if(moved||created.width*view.zoom.value>room.width||created.height*view.zoom.value>room.height){
+          const zoom=Math.max(.1,Math.min(view.zoom.value,room.width/created.width,room.height/created.height));
           api.updateScene({appState:{zoom:{value:zoom as any},
-            scrollX:((view.width+left)/2)/zoom-created.x-created.width/2,
-            scrollY:(view.height/2+28)/zoom-created.y-created.height/2
+            scrollX:x/zoom-created.x-created.width/2,
+            scrollY:y/zoom-created.y-created.height/2
           },captureUpdate:CaptureUpdateAction.NEVER});
         }
-        edit(created,table);}catch(error){onStatus((error as Error).message);}}}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16"/></svg></button>
+        edit(created,table);
+      }catch(error){onStatus((error as Error).message);}
+      finally{creating.current=false;}
+    }}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16"/></svg></button>
     {editing && api && <InlineTable key={editing.source.id} initial={editing.table} at={editing.at} source={editing.source} api={api} onClose={()=>setEditing(null)} onStatus={onStatus}/>}
   </>;
 }

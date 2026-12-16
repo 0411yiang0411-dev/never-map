@@ -1,13 +1,28 @@
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import type {ExcalidrawImperativeAPI} from '@excalidraw/excalidraw/types';
-import {normalizeTable,changeAxis,tableLayout,selectionBounds,cellOwner,mergeSelection,toTSV,insertAtSelection} from './table-model.mjs';
+import {dockSpace} from './dock-space';
+import {normalizeTable,changeAxis,tableMeasure,fitTableFrame,tableLayout,selectionBounds,cellOwner,mergeSelection,toTSV,insertAtSelection} from './table-model.mjs';
 import {clipboardTable,writeTable} from './table-tools';
 import './inline-table.css';
 import {wheelPixels,edgeVelocity,tableCellAt,tableDividers,tableFrame,tableDelta,resizeFrame} from './table-navigation.mjs';
 
 export function InlineTable({initial,at,source,api,onClose,onStatus}:{initial:any;at?:{x:number;y:number};source:any;api:ExcalidrawImperativeAPI;onClose:()=>void;onStatus:(s:string)=>void}) {
-  const [table,setTable]=useState<any>(()=>normalizeTable(initial));
+  const measure=useMemo(tableMeasure,[]);
+  const [opened]=useState(()=>{
+    const initialLayout=tableLayout(initial,measure);
+    const original=tableFrame(source,initialLayout);
+    const normalScale=Number(source.customData.richTable.normalScale)||Math.min(original.sx,original.sy);
+    const frame={...original,sx:source.width/initialLayout.width,sy:source.height/initialLayout.height,normalScale};
+    if(Math.abs(frame.sx-frame.sy)>.0001){
+      // Older tables and images resized with the native selection handles can
+      // have two different scales. Preserve their outer bounds on entry.
+      try{return fitTableFrame(initialLayout,frame,measure);}
+      catch{/* Keep very large legacy tables editable within their existing limits. */}
+    }
+    return {table:initialLayout.table,frame};
+  });
+  const [table,setTable]=useState<any>(opened.table);
   const model=useRef(table),live=useRef<any>(source),root=useRef<HTMLDivElement>(null);
   const [anchor,setAnchor]=useState([0,0]),[end,setEnd]=useState([0,0]);
   const [position,setPosition]=useState({left:0,top:0,sx:1,sy:1,angle:0});
@@ -19,11 +34,10 @@ export function InlineTable({initial,at,source,api,onClose,onStatus}:{initial:an
   const dragging=useRef(false),pressedAdd=useRef('');
   const gestureCleanup=useRef<(()=>void)|null>(null),spaceHeld=useRef(false);
   const positionRef=useRef(position),locateRef=useRef<()=>void>(()=>{});
-  const measure=useMemo(()=>{const ctx=document.createElement('canvas').getContext('2d')!;return(text:string,size:number)=>{ctx.font=`700 ${size}px Arial,Microsoft YaHei,sans-serif`;return ctx.measureText(text).width;};},[]);
   const layout=useMemo(()=>tableLayout(table,measure),[table,measure]);
   const layoutRef=useRef(layout);layoutRef.current=layout;
   const dividers=useMemo(()=>tableDividers(layout),[layout]);
-  const frameRef=useRef(tableFrame(source,layout));
+  const frameRef=useRef(opened.frame);
   const selected=selectionBounds(table,anchor,end);
   const selectedRef=useRef(selected);selectedRef.current=selected;
   async function commit(){
@@ -51,13 +65,23 @@ export function InlineTable({initial,at,source,api,onClose,onStatus}:{initial:an
     setAnchor(cell);setEnd(cell);
   }
   function dimension(type:'row'|'column',value:number){const next={...model.current};const values=[...(type==='row'?next.rowHeights:next.columnWidths)];const range=selectedRef.current;for(let i=type==='row'?range.r:range.c;i<=(type==='row'?range.endR:range.endC);i++)values[i]=value;if(type==='row')next.rowHeights=values;else next.columnWidths=values;update(next);}
-  async function finish(){if(timer.current)clearTimeout(timer.current);while(busy.current)await new Promise(resolve=>setTimeout(resolve,20));await commit();if(!changed.current)onClose();}
+  async function finish(restoreFocus=true){
+    if(document.activeElement instanceof HTMLInputElement&&panel.current?.contains(document.activeElement))document.activeElement.blur();
+    if(timer.current)clearTimeout(timer.current);
+    while(busy.current)await new Promise(resolve=>setTimeout(resolve,20));
+    await commit();
+    if(changed.current||!mounted.current)return;
+    onClose();
+    if(restoreFocus)document.querySelector<HTMLElement>('.canvas .excalidraw')?.focus({preventScroll:true});
+  }
   function panBy(x:number,y:number){const app=api.getAppState();api.updateScene({appState:{scrollX:app.scrollX+x/app.zoom.value,scrollY:app.scrollY+y/app.zoom.value}});locateRef.current();}
-  function viewport(){
-    const app=api.getAppState();
-    const bounds=panel.current?.getBoundingClientRect();
-    const left=bounds&&panel.current?.dataset.open==='true'&&!compact()?bounds.right+10:app.offsetLeft+64;
-    return {left,right:app.offsetLeft+app.width-18,top:app.offsetTop+32,bottom:app.offsetTop+app.height-32};
+  function viewport(pointer:{x:number;y:number}){
+    const room=dockSpace(),bounds=panel.current?.getBoundingClientRect();
+    if(bounds&&panel.current?.dataset.open==='true'&&!compact()&&pointer.y>=bounds.top-12&&pointer.y<=bounds.bottom+12){
+      if(bounds.left<(room.left+room.right)/2)room.left=Math.max(room.left,bounds.right+10);
+      else room.right=Math.min(room.right,bounds.left-10);
+    }
+    return {left:room.left+8,right:room.right-8,top:room.top+18,bottom:room.bottom-18};
   }
   function choose(event:React.PointerEvent,r:number,c:number){
     if(event.button!==0||spaceHeld.current||!event.isPrimary)return;
@@ -66,7 +90,7 @@ export function InlineTable({initial,at,source,api,onClose,onStatus}:{initial:an
     setAnchor([r,c]);setEnd([r,c]);
     gestureCleanup.current?.();const start={x:event.clientX,y:event.clientY},base=[r,c];let pointer=start,frame=0,last=performance.now();
     const extend=()=>{const cell=tableCellAt(pointer,positionRef.current,layoutRef.current);if(cell){setAnchor(base);setEnd(prev=>prev[0]===cell.r&&prev[1]===cell.c?prev:[cell.r,cell.c]);}};
-    const tick=(now:number)=>{const dt=Math.min(32,now-last)/1000;last=now;if(dragging.current){const speed=edgeVelocity(pointer,viewport());if(speed.x||speed.y)panBy(-speed.x*dt,-speed.y*dt);extend();}frame=requestAnimationFrame(tick);};
+    const tick=(now:number)=>{const dt=Math.min(32,now-last)/1000;last=now;if(dragging.current){const speed=edgeVelocity(pointer,viewport(pointer));if(speed.x||speed.y)panBy(-speed.x*dt,-speed.y*dt);extend();}frame=requestAnimationFrame(tick);};
     const move=(e:PointerEvent)=>{if(e.pointerId!==event.pointerId)return;pointer={x:e.clientX,y:e.clientY};if(!dragging.current&&Math.hypot(pointer.x-start.x,pointer.y-start.y)<5)return;dragging.current=true;e.preventDefault();extend();};
     const stop=()=>{cancelAnimationFrame(frame);window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',stop);window.removeEventListener('pointercancel',stop);gestureCleanup.current=null;setTimeout(()=>{dragging.current=false;},0);};gestureCleanup.current=stop;window.addEventListener('pointermove',move,{passive:false});window.addEventListener('pointerup',stop,{once:true});window.addEventListener('pointercancel',stop,{once:true});frame=requestAnimationFrame(tick);
   }
@@ -91,9 +115,14 @@ export function InlineTable({initial,at,source,api,onClose,onStatus}:{initial:an
       if(!moved)return;
       const dx=(last.x-start.x)/zoom,dy=(last.y-start.y)/zoom;
       if(axis==='table'){
-        frameRef.current=resizeFrame(frame,layout,edge,dx,dy);
-        changed.current=true;
-        locateRef.current();
+        try{
+          const fitted=fitTableFrame(layout,resizeFrame(frame,layout,edge,dx,dy),measure);
+          if(update(fitted.table)){
+            frameRef.current=fitted.frame;
+            changed.current=true;
+            locateRef.current();
+          }
+        }catch(error){setMessage((error as Error).message);}
       }else{
         const delta=tableDelta(dx,dy,frame.angle);
         if(!directionLocked&&crossing){
@@ -146,6 +175,12 @@ export function InlineTable({initial,at,source,api,onClose,onStatus}:{initial:an
   function key(event:React.KeyboardEvent,r:number,c:number){event.stopPropagation();if(event.nativeEvent.isComposing)return;if(event.key==='Escape'){event.preventDefault();void finish();return;}if(event.key!=='Tab'&&!(event.key==='Enter'&&!event.shiftKey))return;event.preventDefault();const columns=table.cells[0].length,owner=cellOwner(table,r,c),step=event.shiftKey?-1:1;let index=event.key==='Enter'?(r+owner.rows)*columns+c:r*columns+c+step;while(index>=0&&index<table.cells.length*columns){const nr=Math.floor(index/columns),nc=index%columns,next=cellOwner(table,nr,nc);if(next.r===nr&&next.c===nc)break;index+=step;}if(index<0)return;if(index>=table.cells.length*columns){if(table.cells.length>=100)return;update(changeAxis(model.current,'row',table.cells.length-1));index=table.cells.length*columns+c;}const nr=Math.floor(index/columns),nc=index%columns;setAnchor([nr,nc]);setEnd([nr,nc]);setTimeout(()=>root.current?.querySelector<HTMLTextAreaElement>(`textarea[data-row="${nr}"][data-column="${nc}"]`)?.focus(),0);}
   useLayoutEffect(()=>{
     mounted.current=true;
+    const canvas=document.querySelector<HTMLCanvasElement>('.excalidraw canvas.static') as
+      (HTMLCanvasElement & {__nmRedrawTables?:()=>void})|null;
+    if(canvas){
+      canvas.dataset.nmEditingTable=source.id;
+      canvas.__nmRedrawTables?.();
+    }
     const locate=()=>{
       const app=api.getAppState(),f=frameRef.current,z=app.zoom.value;
       const next={left:(f.x+app.scrollX)*z+app.offsetLeft,top:(f.y+app.scrollY)*z+app.offsetTop,sx:f.sx*z,sy:f.sy*z,angle:f.angle};
@@ -160,11 +195,26 @@ export function InlineTable({initial,at,source,api,onClose,onStatus}:{initial:an
       if(cell){setAnchor([cell.r,cell.c]);setEnd([cell.r,cell.c]);}
     }
     const toggle=()=>{if(compact())setShowTools(false);locate();};
+    const clearDock=()=>{
+      const rect=root.current?.getBoundingClientRect(),room=dockSpace();
+      if(!rect||!rect.width||!rect.height||gestureCleanup.current)return;
+      // If moving the toolbar covered a handle, pan only enough to uncover it.
+      // Never auto-centre a large table that the user deliberately scrolled.
+      const adjust=(start:number,end:number,min:number,max:number)=>{
+        if(end-start>max-min||end<min||start>max)return 0;
+        const pad=Math.min(32,(max-min-(end-start))/2);
+        return Math.max(min+pad-start,Math.min(0,max-pad-end));
+      };
+      const x=adjust(rect.left,rect.right,room.left,room.right);
+      const y=adjust(rect.top,rect.bottom,room.top,room.bottom);
+      if(x||y)panBy(x,y);
+    };
+    window.addEventListener('nm-dock-positioned',clearDock);
     window.addEventListener('resize',toggle);
     const unsubscribe=api.onChange(locate);
-    const outside=(event:PointerEvent)=>{pressedAdd.current='';const target=event.target as Element;if(panel.current?.contains(target))return;
+    const outside=(event:PointerEvent)=>{pressedAdd.current='';const target=event.target as Element;if(panel.current?.contains(target)||target.closest('.nm-dock-grip,.nm-all,.nm-table-tool,[data-dock-tool="table"],[data-catalog="table"]'))return;
       if(event.button===1||(event.button===0&&spaceHeld.current)){event.preventDefault();event.stopPropagation();gestureCleanup.current?.();let point={x:event.clientX,y:event.clientY};const move=(e:PointerEvent)=>{e.preventDefault();panBy(e.clientX-point.x,e.clientY-point.y);point={x:e.clientX,y:e.clientY};};const stop=()=>{window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',stop);window.removeEventListener('pointercancel',stop);gestureCleanup.current=null;};gestureCleanup.current=stop;window.addEventListener('pointermove',move,{passive:false});window.addEventListener('pointerup',stop,{once:true});window.addEventListener('pointercancel',stop,{once:true});return;}
-      if(root.current?.contains(target)||event.button!==0)return;void finish();};document.addEventListener('pointerdown',outside,true);
+      if(root.current?.contains(target)||event.button!==0)return;void finish(false);};document.addEventListener('pointerdown',outside,true);
     const wheel=(event:WheelEvent)=>{if(!root.current?.contains(event.target as Node))return;event.preventDefault();event.stopPropagation();const app=api.getAppState();if(event.ctrlKey||event.metaKey){const zoom=Math.max(.1,Math.min(30,app.zoom.value*Math.exp(-event.deltaY*.01))),x=event.clientX-app.offsetLeft,y=event.clientY-app.offsetTop;api.updateScene({appState:{zoom:{value:zoom as any},scrollX:app.scrollX+x/zoom-x/app.zoom.value,scrollY:app.scrollY+y/zoom-y/app.zoom.value}});locate();}else{const delta=wheelPixels(event,app.height);panBy(-delta.x,-delta.y);}};document.addEventListener('wheel',wheel,{capture:true,passive:false});
     const space=(event:KeyboardEvent)=>{if(event.code!=='Space')return;if(event.type==='keyup'){spaceHeld.current=false;return;}if((event.target as Element).closest('textarea,input,[contenteditable="true"]'))return;event.preventDefault();spaceHeld.current=true;};const blur=()=>{spaceHeld.current=false;gestureCleanup.current?.();};window.addEventListener('keydown',space,true);window.addEventListener('keyup',space,true);window.addEventListener('blur',blur);
     // Touch browsers can drop the first delayed mouse click after a drag.
@@ -194,7 +244,11 @@ export function InlineTable({initial,at,source,api,onClose,onStatus}:{initial:an
       controls?.removeEventListener('pointerup',release);
       controls?.removeEventListener('pointercancel',release);
       controls?.removeEventListener('touchstart',preventClick);
-      mounted.current=false;window.removeEventListener('never-map-pause',checkpoint);document.removeEventListener('visibilitychange',hidden);gestureCleanup.current?.();unsubscribe();window.removeEventListener('resize',toggle);document.removeEventListener('pointerdown',outside,true);document.removeEventListener('wheel',wheel,true);window.removeEventListener('keydown',space,true);window.removeEventListener('keyup',space,true);window.removeEventListener('blur',blur);window.removeEventListener('beforeunload',warn);if(timer.current)clearTimeout(timer.current);};
+      if(canvas&&canvas.dataset.nmEditingTable===source.id){
+        delete canvas.dataset.nmEditingTable;
+        canvas.__nmRedrawTables?.();
+      }
+      mounted.current=false;window.removeEventListener('never-map-pause',checkpoint);document.removeEventListener('visibilitychange',hidden);gestureCleanup.current?.();unsubscribe();window.removeEventListener('nm-dock-positioned',clearDock);window.removeEventListener('resize',toggle);document.removeEventListener('pointerdown',outside,true);document.removeEventListener('wheel',wheel,true);window.removeEventListener('keydown',space,true);window.removeEventListener('keyup',space,true);window.removeEventListener('blur',blur);window.removeEventListener('beforeunload',warn);if(timer.current)clearTimeout(timer.current);};
   },[]);
 
   const style=table.styles[selected.r+':'+selected.c]||{};

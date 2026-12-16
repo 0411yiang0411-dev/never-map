@@ -20,7 +20,7 @@
 
 ## 自动构建
 
-编辑器就绪后，左侧栏下方 ☰ 菜单中的“应用与检查更新”可以打开原生菜单。连接错误或检测页面保留原生导航。
+编辑器就绪后，工具栏末端 ☰ 菜单中的“应用与检查更新”可以打开原生菜单。连接错误或检测页面保留原生导航。
 
 修改 `android/` 并推送 main，或手动运行 GitHub Actions 的 **Build Android APK**。工作流先用 Node 24 和 pnpm 11.25.0 编译同一提交的网页代码，再用 JDK 17、Gradle 8.11.1、Android SDK 35 执行 Release 单元测试、Lint、APK 构建及签名验证。发布前用 android/verify-editor.py 逐个比对 APK 内置资源和 Vite 当前清单，拒绝缺失、额外或内容不匹配的资源。成功结果位于 `never-map-android` artifact，保留 7 天。main 的成功构建自动创建草稿 Release，上传全部签名包及校验信息后才发布并切换更新通道；失败构建不发布，旧版本不覆盖。`android/release-notes.txt` 为本次更新说明。发布使用 Actions 的临时仓库写入令牌，APK 中不包含此令牌。
 

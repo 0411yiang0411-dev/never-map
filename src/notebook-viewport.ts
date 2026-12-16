@@ -1,3 +1,4 @@
+import {dockSpace} from './dock-space';
 import {CaptureUpdateAction, getCommonBounds} from '@excalidraw/excalidraw';
 import type {ExcalidrawElement} from '@excalidraw/excalidraw/element/types';
 import type {ExcalidrawImperativeAPI} from '@excalidraw/excalidraw/types';
@@ -38,7 +39,11 @@ export function frameNotebook(
       top = Math.max(top,b.bottom);
     for (const b of boxes('.excalidraw .App-bottom-bar .App-toolbar, .excalidraw .App-menu_bottom, .nm-tip, .nm-sync-status'))
       bottom = Math.min(bottom,b.top);
-    for (const b of boxes('.nm-notebook[data-dock-side=left]')) left=Math.max(left,b.right);
+    const bounds=dockSpace();
+    left=Math.max(left,bounds.left);
+    top=Math.max(top,bounds.top);
+    right=Math.min(right,bounds.right);
+    bottom=Math.min(bottom,bounds.bottom);
     for (const b of boxes('.excalidraw .sidebar'))
       if (b.left > left && b.bottom > top && b.top < bottom) right = Math.min(right,b.left);
 

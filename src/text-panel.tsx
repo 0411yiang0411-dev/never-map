@@ -2,6 +2,8 @@ import React, { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { FONT_FAMILY } from '@excalidraw/excalidraw';
 import type { NoteStyle } from './rich-notes';
+import { dockSpace } from './dock-space';
+import { textPanelPosition, textRoom } from './side-text-tools.position.mjs';
 
 const families = [
   [FONT_FAMILY.Excalifont, '手写'], [FONT_FAMILY.Nunito, '常规'],
@@ -41,43 +43,59 @@ export function TextPanel({ style, change, command, finish, active }: Props) {
   useLayoutEffect(() => {
     const panel = ref.current!;
     const viewport = window.visualViewport;
+    const editor = document.querySelector('.inline-rich-editor,textarea.excalidraw-wysiwyg');
     const position = () => {
-      const height = viewport?.height ?? innerHeight;
-      const top = viewport?.offsetTop ?? 0;
-      panel.dataset.compact = String(height < 500 || innerWidth < 560);
-      panel.dataset.short = String(height < 270);
-      panel.style.maxWidth = '';
-      const box = panel.getBoundingClientRect();
-      const editor = document.querySelector('.inline-rich-editor,textarea.excalidraw-wysiwyg')?.getBoundingClientRect();
-      const y = top + 10;
-      const overlaps = editor && editor.left < box.right + 8 && editor.right > box.left - 8 &&
-        editor.top < y + box.height + 12;
-      const above = overlaps && editor.bottom + box.height + 24 < top + height;
-      if (overlaps && !above && editor.left - box.left >= 224) {
-        panel.style.maxWidth = Math.floor(editor.left - box.left - 10) + 'px';
+      const room = textRoom(dockSpace(), viewport);
+      const height = room.bottom - room.top;
+      const width = room.right - room.left;
+      const right = document.querySelector('.nm-notebook')?.getAttribute('data-dock-side') === 'right';
+      const text = editor?.getBoundingClientRect();
+      // Measure the expanded layout even while folded. This keeps the Aa
+      // target in the same spot for a second tap and leaves Done available.
+      panel.dataset.measuring = 'true';
+      panel.dataset.compact = String(height < 490 || width < 490);
+      panel.dataset.short = String(height < 244);
+      panel.dataset.tight = String(height < 150);
+      panel.style.maxWidth = Math.max(0, width) + 'px';
+      const place = () => textPanelPosition(room, text, panel.offsetWidth, panel.offsetHeight, right);
+      let point = place();
+      if (point.overlap && panel.dataset.compact !== 'true') {
+        panel.dataset.compact = 'true';
+        point = place();
       }
-      // When the Android keyboard shrinks the visible viewport, keep the
-      // controls above it and leave the first line of text unobstructed.
-      panel.style.top = Math.round(above ? editor.bottom + 12 : y) + 'px';
+      if (point.overlap && panel.dataset.short !== 'true') {
+        panel.dataset.short = 'true';
+        point = place();
+      }
+      panel.style.left = Math.round(point.x) + 'px';
+      panel.style.top = Math.round(point.y) + 'px';
+      delete panel.dataset.measuring;
     };
     position();
     const frame = requestAnimationFrame(position);
+    const resize = new ResizeObserver(position);
+    if (editor) resize.observe(editor);
     window.addEventListener('resize', position);
+    window.addEventListener('nm-dock-positioned', position);
     viewport?.addEventListener('resize', position);
     viewport?.addEventListener('scroll', position);
     return () => {
       cancelAnimationFrame(frame);
+      resize.disconnect();
       window.removeEventListener('resize', position);
+      window.removeEventListener('nm-dock-positioned', position);
       viewport?.removeEventListener('resize', position);
       viewport?.removeEventListener('scroll', position);
     };
-  }, [collapsed, group]);
+  }, []);
 
   return createPortal(<section ref={ref} className="nm-format" aria-label="文字格式" data-group={group} data-collapsed={collapsed}
     onPointerDown={e=>e.preventDefault()} onMouseDown={e=>e.preventDefault()} onKeyDown={e=>e.stopPropagation()}>
-    {collapsed ? <button className="nm-type-open" aria-label="展开文字工具" title="展开文字工具" onClick={()=>setCollapsed(false)}>Aa</button> : <>
       <div className="nm-type-title">
-        <button aria-label="收起文字工具" title="收起文字工具" onClick={()=>setCollapsed(true)}><Icon d="M6 4v16m12-14-6 6 6 6"/></button>
+        <button className="nm-type-open" aria-label={collapsed?'展开文字工具':'收起文字工具'} aria-expanded={!collapsed}
+          title={collapsed?'展开文字工具':'收起文字工具'} onClick={()=>setCollapsed(value=>!value)}>
+          Aa<Icon d={collapsed?'m5 9 7 7 7-7':'m5 15 7-7 7 7'} weight={2.4}/>
+        </button>
         <strong>文字</strong>
         <button className="nm-text-finish" aria-label="完成文字编辑" title="完成文字编辑" onClick={finish}>完成</button>
       </div>
@@ -108,6 +126,5 @@ export function TextPanel({ style, change, command, finish, active }: Props) {
         <div className="nm-type-row">{actions.slice(4).map(([key,label,d])=>
           <button key={key} title={label} aria-label={label} aria-pressed={key==='todo'?undefined:(active?.includes(key) ?? false)} onClick={()=>command(key)}><Icon d={d}/>{key==='bullet'?'列表':key==='number'?'编号':'待办'}</button>)}</div>
       </div>
-    </>}
   </section>, document.body);
 }

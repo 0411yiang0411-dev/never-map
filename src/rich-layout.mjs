@@ -33,10 +33,25 @@ export function noteFont(family) {
   }
 }
 
+// Preserve the anchor when a short label becomes an editable SVG. Excalidraw
+// aligns bound text inside the rectangle or the inscribed ellipse/diamond.
+export function richEditorFrame(source, container) {
+  const inline = source?.customData?.richNote?.inline;
+  const original = Number(source?.width) || 0;
+  let width = Math.max(inline ? 32 : 180, Math.min(1200, original || 440));
+  if (container && ['rectangle', 'ellipse', 'diamond'].includes(container.type)) {
+    const factor = container.type === 'ellipse' ? Math.SQRT1_2 : container.type === 'diamond' ? 0.5 : 1;
+    const inner = Math.round(container.width * factor) - 10;
+    width = Math.max(32, Math.min(width, inner));
+  }
+  const ratio = source?.textAlign === 'center' ? 0.5 : source?.textAlign === 'right' ? 1 : 0;
+  return { width, x: source.x + (original - width) * ratio, y: source.y, angle: source.angle || 0 };
+}
+
 /** @param {Array<any>} blocks
- * @param {{width?:number,fontSize?:number,fontFamily?:number,textAlign?:string,color?:string,padding?:number,measure?:(char:string,bold:boolean,size:number)=>number}} options */
-export function layoutNote(blocks, {width = 440, fontSize = 22, fontFamily = 2, textAlign = 'left', color = '#1e1e1e', padding:requestedPadding=12, measure} = {}) {
-  width = Math.max(180, Math.min(1200, Number(width) || 440));
+ * @param {{width?:number,inline?:boolean,fontSize?:number,fontFamily?:number,textAlign?:string,color?:string,padding?:number,measure?:(char:string,bold:boolean,size:number)=>number}} options */
+export function layoutNote(blocks, {width = 440, inline = false, fontSize = 22, fontFamily = 2, textAlign = 'left', color = '#1e1e1e', padding:requestedPadding=12, measure} = {}) {
+  width = Math.max(inline ? 32 : 180, Math.min(1200, Number(width) || 440));
   fontSize = Math.max(12, Math.min(64, Number(fontSize) || 22));
   color = /^#[0-9a-f]{3,8}$/i.test(color) ? color : '#1e1e1e';
   const lineHeight = fontSize * 1.55, padding = Math.max(0,Math.min(24,requestedPadding));

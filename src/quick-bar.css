@@ -73,7 +73,7 @@ body:has(.nm-table-inline,.inline-rich-editor,.excalidraw-wysiwyg,.excalidraw .d
 
 :root[data-nm-quick] .App-toolbar-content>button[aria-label="复制"],
 :root[data-nm-quick] .App-toolbar-content>button[aria-label="删除"]{display:none!important}
-body:has(.nm-notebook:is([data-focus=true],[data-expanded=true])) :is(.nm-quick,.nm-node-add){display:none!important}
+body:has(.nm-notebook:is([data-focus=true],[data-expanded=true]:not([data-panel=inspector]),[data-dragging])) :is(.nm-quick,.nm-node-add){display:none!important}
 :root[data-nm-quick] .selected-shape-actions .panelColumn button:is([aria-label="复制"],[aria-label="删除"]){display:none}
 .excalidraw .context-menu .context-menu-item__label{min-width:0!important}
 
@@ -92,3 +92,8 @@ body:has(.nm-notebook:is([data-focus=true],[data-expanded=true])) :is(.nm-quick,
   translate:0 -50%;transform:none!important;max-width:calc(100vw - var(--nm-panel-x) - 8px);padding:0}
 .excalidraw .popover ul.context-menu{width:min(350px,calc(100vw - var(--nm-panel-x) - 12px));min-width:0}
 .excalidraw .popover:has(.context-menu [data-testid="duplicateSelection"]){visibility:hidden}
+
+.nm-quick button[aria-expanded=true],body:has(.nm-properties) .nm-quick button[data-command=params]{background:var(--nm-selected);color:var(--nm-accent)}
+.nm-quick:has([aria-expanded=true]) button:first-child:not([aria-expanded=true]){background:transparent;color:inherit}
+.nm-quick.nm-quick-sub{z-index:17}
+body:has(.nm-properties) .nm-quick:not([data-menu=main]):not([data-menu=palette]){display:none}

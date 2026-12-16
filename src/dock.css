@@ -31,8 +31,8 @@ body:has(.nm-notebook[data-expanded=true]) :is(.nm-node-add,.nm-tip,.nm-sync-sta
 .nm-notebook:is([data-state=offline],[data-state=warn]) .nm-state span{background:#e69929}
 .nm-notebook button:focus-visible{outline:2px solid var(--nm-accent);outline-offset:-2px}
 .nm-notebook .nm-fly,body:has(.nm-notebook[data-file=true]) .excalidraw .main-menu-trigger~.dropdown-menu{
-  position:fixed;left:var(--nm-panel-x);top:var(--popup-top,10px);bottom:auto;right:auto;transform:none;
-  max-width:calc(100vw - var(--nm-panel-x) - 9px);max-height:none;margin:0;pointer-events:auto;
+  position:fixed;left:var(--popup-left,var(--nm-panel-x));top:var(--popup-top,10px);bottom:auto;right:auto;transform:none;
+  max-width:var(--nm-room-width,calc(100vw - var(--nm-panel-x) - 9px));max-height:none;margin:0;pointer-events:auto;
   color:var(--nm-ink);background:var(--nm-sheet);border:1px solid var(--nm-rule);
   border-radius:17px;box-shadow:var(--nm-shadow);overflow:visible;padding:9px;white-space:normal
 }
@@ -121,7 +121,9 @@ body:has(.nm-notebook[data-file=true]) .excalidraw .main-menu-trigger~.dropdown-
   position:fixed;left:var(--nm-left);bottom:calc(8px + env(safe-area-inset-bottom));background:var(--nm-sheet);
   border-radius:12px;padding:2px;pointer-events:auto;box-shadow:var(--nm-shadow);border:1px solid var(--nm-rule)
 }
-body:has(.excalidraw--mobile .sidebar) .nm-notebook{display:none}
+body:has(.excalidraw .sidebar) .nm-notebook{z-index:28}
+body:has(.excalidraw .sidebar) .nm-notebook .nm-all{background:var(--nm-selected);color:var(--nm-accent)}
+body:has(.nm-notebook[data-dock-side=right]) .excalidraw .sidebar{margin-right:var(--nm-room-right)}
 body:has(.nm-table-inline,.inline-rich-editor,.excalidraw-wysiwyg) .nm-notebook .nm-fly{display:none}
 
 /* A root menu is never stacked on top of an unfinished inline edit. */
@@ -142,15 +144,65 @@ body:has(.nm-cloud-panel) .nm-sync-status{display:none}
  .nm-notebook .nm-catalog.nm-fly .nm-family button[data-catalog]{gap:1px;padding:2px 0}
 }
 
-@media(min-height:562px){
- .nm-notebook:not([data-focus=true]){margin-block:0;top:max(8px,env(safe-area-inset-top),var(--rail-top))}
-}
-@media(max-height:561px){
- .nm-notebook:not([data-focus=true]){margin-block:0}
-}
 @media(prefers-reduced-motion:no-preference){
  .nm-fly,.nm-format,.nm-table-panel,.nm-cloud-panel,.nm-book[open],.nm-tool-dialog[open]{animation:nm-emerge .12s ease-out}
  @keyframes nm-emerge{from{opacity:0;translate:-3px 0}to{opacity:1;translate:0 0}}
 }
 
 body:has(.nm-notebook[data-file=true]) .excalidraw--mobile .App-toolbar-content>div:has([data-testid=button-undo]){visibility:hidden}
+/* Horizontal and vertical modes use the same DOM, preserving pointer capture. */
+.nm-notebook:is([data-dock-side=floating],[data-dock-side=bottom]) :is(.nm-strip,.nm-shortcuts,.nm-cloud-tools){
+  flex-direction:row
+}
+.nm-notebook:is([data-dock-side=floating],[data-dock-side=bottom]) .nm-strip i{width:1px;height:21px;margin:0 4px}
+.nm-notebook:is([data-dock-side=floating],[data-dock-side=bottom]) .nm-strip :is(.nm-ink,.nm-mode-switch) svg:last-child{transform:none}
+.nm-notebook:is([data-dock-side=floating],[data-dock-side=bottom]) .nm-strip .nm-shortcuts [aria-pressed=true]::before{display:none}
+.nm-notebook[data-dock-side=right] .nm-strip :is(.nm-ink,.nm-mode-switch) svg:last-child{transform:rotate(-90deg)}
+.nm-notebook[data-rows="2"] .nm-strip{display:grid;grid-template-rows:repeat(2,var(--hit));grid-auto-flow:column;grid-auto-columns:var(--hit)}
+.nm-notebook[data-rows="2"] .nm-strip :is(.nm-shortcuts,.nm-cloud-tools){display:contents}
+.nm-notebook[data-rows="2"] .nm-strip i{display:none}
+.nm-notebook[data-columns="2"] .nm-strip .nm-shortcuts [aria-pressed=true]::before{display:none}
+body:has(.nm-notebook[data-dragging]) :is(.nm-quick,.nm-node-add,.nm-sync-status){visibility:hidden}
+body:has(.nm-notebook[data-dock-side=bottom],.nm-notebook[data-dock-side=floating]) .nm-tip{bottom:calc(var(--nm-room-bottom,8px) + 10px)}
+.excalidraw .App-menu_bottom,.excalidraw--mobile .App-toolbar-content>div:has([data-testid=button-undo]){
+  translate:0 calc(-1 * var(--nm-footer-rise,0px))
+}
+.nm-dim{position:fixed;inset:0;z-index:26;background:#1b1a323d;touch-action:none}
+body:has(.nm-dim) .nm-notebook,body:has(.nm-cloud-panel) .nm-notebook{z-index:32}
+body:has(.nm-dim) :is(.nm-tip,.nm-sync-status){display:none}
+body dialog:is(.nm-book,.nm-tool-dialog)[open]{
+ position:fixed;z-index:29;inset:var(--nm-room-top,8px) var(--nm-room-right,8px) var(--nm-room-bottom,8px) var(--nm-panel-x,8px);
+ margin:auto;max-width:var(--nm-room-width,calc(100vw - 16px));height:fit-content;
+}
+body .nm-book[open] .nm-book-inner{max-height:min(620px, var(--nm-room-height,calc(100dvh - 16px)) - 2px)}
+body .nm-book[open]:has(.nm-library) .nm-book-inner{max-height:calc(var(--nm-room-height,100dvh) - 2px)}
+body .nm-cloud-panel{
+  max-width:var(--nm-room-width);top:var(--nm-room-top,10px);right:var(--nm-room-right,10px);
+}
+.excalidraw .popover ul.context-menu{max-width:calc(var(--nm-room-width,100vw) - 4px)}
+@media(max-width:400px){
+ body .nm-book .nm-book-inner{padding:7px}
+ .nm-book-top{gap:2px}.nm-book-top button,.nm-book-top button.nm-dismiss{min-width:0;padding-inline:0;font-size:13px;margin-left:0}
+ .nm-book .nm-book-actions button,.nm-book .nm-book-actions button.nm-primary{font-size:12px;padding:5px;gap:4px}
+ body .nm-cloud-panel{padding:12px}
+ .nm-tool-dialog .nm-tool-body{padding-inline:5px}.nm-tool-dialog button{min-width:34px;padding-inline:4px}
+ .nm-tool-dialog .nm-tool-label small{display:none}
+ .nm-tool-foot button.nm-tool-done{padding-inline:9px}
+ .nm-book .nm-templates button{padding:8px;gap:4px}
+ .nm-book .nm-templates button small{display:none}
+}
+@media(max-height:615px){
+ body .nm-book .nm-book-inner{padding:6px 9px}
+ .nm-book .nm-book-actions,.nm-book .nm-book-top{min-height:32px;padding-block:0}
+ .nm-book .nm-book-actions button,.nm-book .nm-book-actions .nm-primary,.nm-book .nm-book-top button{min-height:32px;padding-block:4px}
+}
+
+/* Preserve full-size tap targets before falling back to scaling extremely short popovers. */
+@media(min-width:540px){
+  :root[data-nm-compact-room=true] .nm-notebook .nm-catalog.nm-fly{width:620px;padding-block:3px}
+  :root[data-nm-compact-room=true] .nm-catalog.nm-fly :is(.nm-settings,.nm-family,.nm-catalog-head) button[aria-label],
+  :root[data-nm-compact-room=true] .nm-notebook .nm-catalog.nm-fly .nm-family button[data-catalog]{
+    flex-direction:row;min-height:31px;gap:4px;padding:2px 0
+  }
+  :root[data-nm-compact-room=true] .nm-catalog :is(.nm-settings,.nm-family){padding-block:1px}
+}

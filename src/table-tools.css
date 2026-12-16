@@ -1,11 +1,11 @@
 
 .nm-table-panel{
-  position:fixed;left:var(--nm-panel-x,72px);top:max(14px,env(safe-area-inset-top));z-index:43;
+  position:fixed;left:var(--nm-panel-x,72px);top:clamp(5px,var(--nm-panel-y,14px),calc(100dvh - 58px));z-index:43;
   display:grid;gap:8px;box-sizing:border-box;min-width:0;
   max-width:calc(100vw - var(--nm-panel-x,72px) - 8px);padding:6px;
   border-radius:16px;box-shadow:var(--nm-shadow);border:1px solid var(--nm-rule);background:var(--nm-sheet);color:var(--nm-ink);font-size:13px;
 }
-.nm-table-panel[data-open=true]{width:228px;padding:10px}
+.nm-table-panel[data-open=true]{width:228px;padding:10px;top:clamp(5px,var(--nm-panel-y,14px),calc(100dvh - 240px))}
 .nm-table-head,.nm-table-panel label{display:flex;justify-content:space-between;align-items:center;gap:5px}
 .nm-table-panel button,.nm-table-panel input{
   display:flex;align-items:center;justify-content:center;gap:5px;box-sizing:border-box;min-width:0;min-height:36px;padding:0 8px;margin:0;
@@ -25,5 +25,5 @@
 .nm-table-panel nav button[aria-pressed=true]{background:var(--nm-sheet);box-shadow:0 1px 4px #13123712}
 .nm-table-panel p{font-size:12px;margin:0;line-height:1.45;color:var(--nm-ink);white-space:normal;overflow-wrap:anywhere}
 @media(hover:hover){.nm-table-panel button:not(:disabled):hover{color:var(--nm-accent);background:var(--nm-selected)}}
-@media(max-height:310px){.nm-table-panel{top:5px;gap:4px}.nm-table-panel[data-open=true]{padding:6px}.nm-table-panel button,.nm-table-panel input,.nm-table-panel nav button{min-height:29px}}
+@media(max-height:310px){.nm-table-panel{gap:4px}.nm-table-panel[data-open=true]{padding:6px;top:clamp(5px,var(--nm-panel-y,14px),calc(100dvh - 205px))}.nm-table-panel button,.nm-table-panel input,.nm-table-panel nav button{min-height:29px}}
 @media(max-height:225px) and (min-width:465px){.nm-table-panel[data-open=true]{width:380px;grid-template-columns:132px 1fr}.nm-table-panel nav{grid-column:1;grid-row:2;display:flex;flex-direction:column}.nm-table-head{grid-column:1}.nm-table-panel .nm-table-pair,.nm-table-panel .nm-table-fields{grid-column:2;grid-row:1/3;align-self:center}.nm-table-panel:has(.nm-table-trio) .nm-table-pair{grid-row:2}}

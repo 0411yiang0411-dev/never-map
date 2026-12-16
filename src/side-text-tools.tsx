@@ -4,7 +4,7 @@ import {CaptureUpdateAction,newElementWith} from '@excalidraw/excalidraw';
 import type {ExcalidrawImperativeAPI} from '@excalidraw/excalidraw/types';
 import type {ExcalidrawTextElement} from '@excalidraw/excalidraw/element/types';
 import {readHTML,sourceModel,writeNote,noteStyle,type NoteStyle} from './rich-notes';
-import {escapeHTML,modelHTML,noteFont} from './rich-layout.mjs';
+import {escapeHTML,modelHTML,noteFont,richEditorFrame} from './rich-layout.mjs';
 import {formatSelection} from './selection-format.mjs';
 import {TextPanel} from './text-panel';
 import './side-text-tools.css';
@@ -129,7 +129,9 @@ function InlineText({api,session,onDone,onStatus}:{api:ExcalidrawImperativeAPI;s
   const changed=useRef(false),busy=useRef(false),again=useRef(false);
   const timer=useRef<ReturnType<typeof setTimeout>|null>(null);
   const [placement,setPlacement]=useState({left:0,top:0,zoom:1,angle:0});
-  const width=Math.max(180,Math.min(1200,session.anchor?.width || 440));
+  const [frame]=useState(()=>richEditorFrame(session.anchor,session.anchor.containerId?
+    api.getSceneElements().find(e=>e.id===session.anchor.containerId):null));
+  const width=frame.width;
   const [style,setStyle]=useState(()=>noteStyle(session.anchor));
   const latestStyle=useRef(style);
   const [active,setActive]=useState<string[]>([]);
@@ -144,7 +146,7 @@ function InlineText({api,session,onDone,onStatus}:{api:ExcalidrawImperativeAPI;s
       const blocks=readHTML(element.current!.innerHTML);
       if(blocks.flatMap(b=>b.runs || []).reduce((n,r)=>n+r.text.length,0)>3000)throw new Error('文字过长，请拆分为多段');
       const appearance=latestStyle.current;
-      source.current=await writeNote(api,source.current,blocks,width,appearance.fontSize,true,appearance,session.anchor);
+      source.current=await writeNote(api,source.current,blocks,width,appearance.fontSize,true,appearance,frame);
       onStatus('文字格式已更新 · 约 5 秒同步云端');
     }catch(error){changed.current=true;onStatus((error as Error).message);}
     finally{busy.current=false;if(again.current){again.current=false;queue();}}
@@ -192,7 +194,7 @@ function InlineText({api,session,onDone,onStatus}:{api:ExcalidrawImperativeAPI;s
     if(session.initialCommand)format(session.initialCommand);
     else if(!session.point)queue();
     selectionChanged();document.addEventListener('selectionchange',selectionChanged);
-    const locate=()=>{const app=api.getAppState(),s=source.current||session.anchor;const next={left:((s?.x ?? -app.scrollX+180)+app.scrollX)*app.zoom.value+app.offsetLeft,top:((s?.y ?? -app.scrollY+100)+app.scrollY)*app.zoom.value+app.offsetTop,zoom:app.zoom.value,angle:s?.angle || 0};setPlacement(prev=>prev.left===next.left&&prev.top===next.top&&prev.zoom===next.zoom&&prev.angle===next.angle?prev:next);};
+    const locate=()=>{const app=api.getAppState(),s=source.current?.type==='image'?source.current:frame;const next={left:((s?.x ?? -app.scrollX+180)+app.scrollX)*app.zoom.value+app.offsetLeft,top:((s?.y ?? -app.scrollY+100)+app.scrollY)*app.zoom.value+app.offsetTop,zoom:app.zoom.value,angle:s?.angle || 0};setPlacement(prev=>prev.left===next.left&&prev.top===next.top&&prev.zoom===next.zoom&&prev.angle===next.angle?prev:next);};
     locate();
     const caretFrame=session.point?requestAnimationFrame(()=>{
       if(!element.current)return;
@@ -201,7 +203,7 @@ function InlineText({api,session,onDone,onStatus}:{api:ExcalidrawImperativeAPI;s
       if(!range.current){const r=document.createRange();r.selectNodeContents(element.current);r.collapse(false);range.current=r;restore();}
     }):0;
     const dispose=api.onChange(locate);
-    const outside=(event:PointerEvent)=>{const target=event.target as Element;if(element.current?.contains(target) || target.closest('.nm-format'))return;void finish();};
+    const outside=(event:PointerEvent)=>{const target=event.target as Element;if(element.current?.contains(target) || target.closest('.nm-format,.nm-dock-grip'))return;void finish();};
     document.addEventListener('pointerdown',outside,true);
     const warn=(event:BeforeUnloadEvent)=>{if(changed.current || busy.current){event.preventDefault();event.returnValue='';}};window.addEventListener('beforeunload',warn);
     return()=>{cancelAnimationFrame(caretFrame);dispose();document.removeEventListener('selectionchange',selectionChanged);document.removeEventListener('pointerdown',outside,true);window.removeEventListener('beforeunload',warn);if(timer.current)clearTimeout(timer.current);};

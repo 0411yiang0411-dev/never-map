@@ -1,3 +1,4 @@
+import {dockSpace} from './dock-space';
 import {frameNotebook} from './notebook-viewport';
 import {useEffect, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
 import type {ExcalidrawImperativeAPI as Editor} from '@excalidraw/excalidraw/types';
@@ -45,18 +46,20 @@ function Preview({type}:{type:string}){
   </svg>;
 }
 type Tab='画布'|'查找'|'待办'|'插入';
-type Props=Pick<React.ComponentProps<typeof BoardLibrary>,'folders'|'trash'|'onAction'|'preview'|'list'>&{api:Editor|null;id:string;name:string;message:string;connected:boolean;locked:boolean;align:ReactNode;onSwitch:(id:string)=>void;onCloud:()=>void;onSync:()=>void;onFit:()=>void;onNew:()=>void;onRename:()=>void};
+type Props=Pick<React.ComponentProps<typeof BoardLibrary>,'folders'|'trash'|'onAction'|'preview'|'list'>&{api:Editor|null;cloudOpen:boolean;id:string;name:string;message:string;connected:boolean;locked:boolean;align:ReactNode;onSwitch:(id:string)=>void;onCloud:(open?:boolean)=>void;onSync:()=>void;onFit:()=>void;onNew:()=>void;onRename:()=>void};
 function pins():string[]{try{const ids=JSON.parse(localStorage.getItem('nm-pins')||'[]');return Array.isArray(ids)?ids:[];}catch{return [];}}
-export function Notebook({api,id,name,list,folders,trash,onAction,preview,message,connected,locked,align,onSwitch,onCloud,onSync,onFit,onNew,onRename}:Props){
+export function Notebook({api,cloudOpen,id,name,list,folders,trash,onAction,preview,message,connected,locked,align,onSwitch,onCloud,onSync,onFit,onNew,onRename}:Props){
   const dialog=useRef<HTMLDialogElement>(null);
   const [tab,setTab]=useState<Tab|null>(null),[query,setQuery]=useState(''),[pinned,setPinned]=useState(pins);
   const [rows,setRows]=useState<ReturnType<typeof searchRows>>([]),[error,setError]=useState(''),[saving,setSaving]=useState(false);
   const [page,setPage]=useState(0);
   const [height,setHeight]=useState(innerHeight);
   useLayoutEffect(()=>{
-    const resize=()=>setHeight(innerHeight);
+    const resize=()=>{const r=dockSpace();setHeight(r.bottom-r.top);};
+    resize();
+    window.addEventListener('nm-dock-positioned',resize);
     window.addEventListener('resize',resize);
-    return()=>window.removeEventListener('resize',resize);
+    return()=>{window.removeEventListener('resize',resize);window.removeEventListener('nm-dock-positioned',resize);};
   },[]);
   const [focus,setFocus]=useState(false);
   const [touchEdit,setTouchEdit]=useState(()=>{try{return localStorage.getItem('nm-touch-edit')==='yes';}catch{return false;}});
@@ -74,6 +77,12 @@ export function Notebook({api,id,name,list,folders,trash,onAction,preview,messag
   const [online,setOnline]=useState(navigator.onLine);
   const input=useRef<HTMLInputElement>(null);
   const open=(t:Tab)=>{
+    if(tab===t){hide();return;}
+    if(!tab){
+      window.dispatchEvent(new Event('nm-close-tools'));
+      if(cloudOpen)onCloud(false);
+      if(api?.getAppState().openSidebar)api.toggleSidebar({name:'default',force:false});
+    }
     if(locked||!api||document.querySelector('.inline-rich-editor,.nm-table-inline,.nm-pen-preview,.canvas-name-modal')||api.getAppState().editingTextElement)return;
     setTip('');setTab(t);setQuery('');setPage(0);setError('');
     if(t==='查找'||t==='待办')setRows(searchRows(api.getSceneElements()));
@@ -96,8 +105,15 @@ export function Notebook({api,id,name,list,folders,trash,onAction,preview,messag
   },[api]);
   useEffect(()=>{
     if(!tab||!dialog.current)return;
-    if(!dialog.current.open)dialog.current.showModal();
+    if(!dialog.current.open)dialog.current.show();
+    const key=(e:KeyboardEvent)=>{
+      if(document.querySelector('.nm-lib-modal[open]'))return;
+      if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();hide();}
+      else if(!e.ctrlKey&&!e.metaKey&&!['Enter','Tab',' '].includes(e.key)&&!(e.target instanceof Element&&e.target.closest('.nm-book')))e.stopPropagation();
+    };
+    window.addEventListener('keydown',key,true);
     if(matchMedia('(pointer:fine)').matches)input.current?.focus();
+    return()=>window.removeEventListener('keydown',key,true);
   },[tab]);
   useEffect(()=>{
     if(tab!=='待办'&&tab!=='查找'||!api)return;
@@ -107,7 +123,9 @@ export function Notebook({api,id,name,list,folders,trash,onAction,preview,messag
   },[api,tab]);
   useEffect(()=>{
     const key=(e:KeyboardEvent)=>{
-      if(e.isComposing||e.repeat||!api||e.target instanceof Element&&e.target.closest('input,select,textarea,[contenteditable=true]')||document.querySelector('dialog[open],.nm-cloud-panel,.canvas-name-modal,.nm-table-inline,.inline-rich-editor'))return;
+      if(e.isComposing||e.repeat||!api||document.querySelector('.nm-lib-modal[open],.nm-tool-dialog[open],.canvas-name-modal,.nm-table-inline,.inline-rich-editor'))return;
+      if(tab&&(e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();e.stopImmediatePropagation();open('查找');return;}
+      if(tab||e.target instanceof Element&&e.target.closest('input,select,textarea,[contenteditable=true]'))return;
       if(e.key==='Escape'&&focus){setFocus(false);return;}
       if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){
         e.preventDefault();e.stopImmediatePropagation();open('查找');
@@ -147,17 +165,18 @@ export function Notebook({api,id,name,list,folders,trash,onAction,preview,messag
   const label=({warn:'检查同步',offline:'离线',local:'本机',ok:'已同步',ready:'已连接',pending:'同步中'})[state];
   return <>
     {api&&!locked&&!tab&&<CardTools api={api} add={()=>insert('branch')}/>}
-    {api&&<Dock api={api} state={state} name={name} locked={locked} align={align} focus={focus} touchEdit={touchEdit}
+    {api&&<Dock api={api} book={tab} hideBook={hide} connected={connected} cloudOpen={cloudOpen} state={state} name={name} locked={locked} align={align} focus={focus} touchEdit={touchEdit}
       onBoard={()=>open('画布')} onSearch={()=>open('查找')} onTodos={()=>open('待办')} onInsert={()=>open('插入')} onFit={onFit}
       onFocus={()=>{setFocus(!focus);setTip(focus?'':'专注书写 · 再点一次退出');}}
       onTouch={()=>{setTouchEdit(!touchEdit);setTip(touchEdit?'单指移动，双指缩放':'手指可选取、移动和编辑，手写在画笔中开启');}}
       cloud={<>
-        <button className="nm-state" title={message+' · 查看云端与共享'} aria-label={'云端与共享，'+label} onClick={onCloud}><Icon name="cloud"/><span/><b>{label}</b></button>
+        <button aria-expanded={cloudOpen} className="nm-state" title={message+' · 查看云端与共享'} aria-label={'云端与共享，'+label} onClick={()=>onCloud()}><Icon name="cloud"/><span/><b>{label}</b></button>
         {connected&&<button className="nm-sync-button" disabled={locked} title="立即以本机版本覆盖云端" aria-label="同步：以本机内容覆盖云端" onClick={onSync}><Icon name="sync"/></button>}
       </>}/>}
     {tip&&online&&!warning&&<span className="nm-tip" role="status">{tip}</span>}
-    <button className="nm-sync-status" role="status" data-alert={warning||!online} title={message} onClick={onCloud}>{online?message:connected?'离线编辑中，联网后自动同步':'离线编辑中，内容保存在本机'}</button>
-    <dialog className="nm-book" aria-label="画布与笔记" ref={dialog} onCancel={e=>{e.preventDefault();hide();}} onClick={e=>{if(e.target===e.currentTarget)hide();}} onKeyDown={e=>e.stopPropagation()}>
+    <button className="nm-sync-status" role="status" data-alert={warning||!online} title={message} onClick={()=>onCloud()}>{online?message:connected?'离线编辑中，联网后自动同步':'离线编辑中，内容保存在本机'}</button>
+    {tab&&<div className="nm-dim" aria-hidden="true" onClick={hide}/>}
+    <dialog className="nm-book"  aria-label="画布与笔记" ref={dialog} onCancel={e=>{e.preventDefault();hide();}} onClick={e=>{if(e.target===e.currentTarget)hide();}} onKeyDown={e=>e.stopPropagation()}>
       <div className="nm-book-inner">
         <div className="nm-book-top">
           {(['画布','查找','待办','插入'] as const).map(t=><button key={t} aria-pressed={tab===t} onClick={()=>open(t)}>{t}</button>)}
