@@ -20,9 +20,10 @@ beforeEach(() => {
   sql = new DatabaseSync(':memory:'); sql.exec(readFileSync('migrations/0001.sql', 'utf8'));
   sql.exec(readFileSync('migrations/0002.sql', 'utf8'));
   sql.exec(readFileSync('migrations/0003.sql', 'utf8'));
+  sql.exec(readFileSync('migrations/0004.sql', 'utf8'));
   sql.prepare('INSERT INTO quota VALUES(1,?,0,0,0,1,?)').run(new Date().toISOString().slice(0, 7), Math.floor(Date.now()/1000) + 7200);
   writes = 0; reads = 0;
-  env = { CLOUD_ENABLED: 'true', ACCESS_TOKEN: token, DB: { prepare: prepared },
+  env = { CLOUD_ENABLED: 'true', ACCESS_TOKEN: token, DB: { prepare: prepared, batch: queries => Promise.all(queries.map(query => query.all())) },
     ASSETS: { fetch: async () => new Response('editor') },
     IMAGES: { put: async () => { writes++; }, get: async () => { reads++; return null; } } };
 });

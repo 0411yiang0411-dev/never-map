@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react';
+import {useLayoutEffect,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {CaptureUpdateAction} from '@excalidraw/excalidraw';
 import type {ExcalidrawImperativeAPI} from '@excalidraw/excalidraw/types';
@@ -15,50 +15,41 @@ const pressures=sample.map((_,i)=>.05+.92*Math.sin(i*Math.PI/32)**2);
 
 export function PenSettings({api,settings,onChange}:{api:ExcalidrawImperativeAPI|null;settings:Settings;onChange:(value:Settings)=>void}){
   const [target,setTarget]=useState<Element|null>(null);
-  const [active,setActive]=useState(false),[dark,setDark]=useState(false),[open,setOpen]=useState(false);
-  const [color,setColor]=useState(inkColors[0].value),[opacity,setOpacity]=useState(100),[more,setMore]=useState(false);
-  const popover=useRef<HTMLDivElement>(null);
-  useEffect(()=>{
-    if(!api)return;
-    let current=false,theme='',stroke='',alpha=-1,panel:Element|null=null;
+  const [dark,setDark]=useState(false);
+  const [color,setColor]=useState(inkColors[0].value),[opacity,setOpacity]=useState(100);
+  useLayoutEffect(()=>{
+    if(!api){setTarget(null);return;}
+    let writing=false,theme='',stroke='',alpha=-1,panel:Element|null=null;
     const findPanel=()=>{
-      const next=current?document.querySelector('.excalidraw .selected-shape-actions .panelColumn'):null;
-      if(panel!==next){panel=next;setTarget(next);setOpen(false);}
+      const next=writing?document.getElementById('nm-dock-pen'):null;
+      if(next!==panel){panel=next;setTarget(next);}
     };
+    // The dock may appear after tool selection and is unmounted on dismissal.
+    // No DOM observer is active while using another tool.
+    const observer=new MutationObserver(()=>{
+      if(!panel?.isConnected||panel.id!=='nm-dock-pen')findPanel();
+    });
     const update=()=>{
-      const app=api.getAppState(),writing=app.activeTool.type==='freedraw';
-      if(writing&&app.currentItemStrokeColor!==stroke){stroke=app.currentItemStrokeColor;setColor(stroke);}
-      if(writing&&app.currentItemOpacity!==alpha){alpha=app.currentItemOpacity;setOpacity(alpha);}
-      if(theme!==app.theme){theme=app.theme;setDark(theme==='dark');}
-      if(writing!==current){
-        current=writing;
-        setActive(current);
-        setOpen(false);
+      const app=api.getAppState(),next=app.activeTool.type==='freedraw';
+      if(writing!==next){
+        writing=next;
+        observer.disconnect();
+        if(writing){
+          const root=document.querySelector('.nm-notebook')?.parentElement||document.body;
+          observer.observe(root,{childList:true,subtree:true,attributeFilter:['id']});
+        }
         findPanel();
       }
+      if(!writing)return;
+      if(stroke!==app.currentItemStrokeColor){stroke=app.currentItemStrokeColor;setColor(stroke);}
+      if(alpha!==app.currentItemOpacity){alpha=app.currentItemOpacity;setOpacity(alpha);}
+      if(theme!==app.theme){theme=app.theme;setDark(theme==='dark');}
     };
     update();
-    const unsubscribe=api.onChange(update),observer=new MutationObserver(()=>{
-      if(current&&!panel?.isConnected)findPanel();
-    });
-    const root=document.querySelector('.excalidraw');
-    if(root)observer.observe(root,{childList:true,subtree:true});
+    const unsubscribe=api.onChange(update);
     return()=>{unsubscribe();observer.disconnect();};
   },[api]);
-  useEffect(()=>{
-    if(!open)return;
-    const dismiss=(event:PointerEvent)=>{if(!popover.current?.contains(event.target as Node))setOpen(false);};
-    const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.stopPropagation();setOpen(false);}};
-    window.addEventListener('pointerdown',dismiss,true);
-    document.addEventListener('keydown',escape,true);
-    return()=>{window.removeEventListener('pointerdown',dismiss,true);document.removeEventListener('keydown',escape,true);};
-  },[open]);
-  useEffect(()=>{
-    if(!target||!active)return;
-    target.classList.toggle('nm-pen-compact',!more);
-    return()=>target.classList.remove('nm-pen-compact');
-  },[target,active,more]);
-  if(!api||!active)return null;
+  if(!api||!target)return null;
   const chooseColor=(value:string)=>{
     api.updateScene({appState:{currentItemStrokeColor:value},captureUpdate:CaptureUpdateAction.NEVER});
     setColor(value);
@@ -91,15 +82,10 @@ export function PenSettings({api,settings,onChange}:{api:ExcalidrawImperativeAPI
       <label htmlFor="nm-pen-minimum">最细比例 <output>{Math.round(settings.minimum*100)}%</output></label>
       <input id="nm-pen-minimum" aria-label="最细比例" type="range" min="0.05" max="1" step="0.05" value={settings.minimum} onChange={e=>change({minimum:Number(e.target.value)})}/>
     </>}
-    {target&&<button className="nm-pen-more" type="button" aria-expanded={more} onClick={()=>setMore(!more)}>{more?'收起更多选项':'更多颜色与鼠标设置'}<span aria-hidden="true">{more?'−':'+'}</span></button>}
-  </section>;
-  if(target)return createPortal(controls,target);
-  return <div className={'nm-pen-popover'+theme} ref={popover}>
-    <button className="nm-pen-trigger" type="button" aria-label="手写笔设置" aria-expanded={open} aria-controls={open?'nm-pen-controls':undefined} onClick={()=>setOpen(!open)}>
-      <span className="nm-pen-trigger-color nm-pen-ink" style={{backgroundColor:color}}/>
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg>
-      {preset?.label||'手写笔'} · {settings.width} px
+    <button className="nm-pen-more" type="button" onClick={()=>window.dispatchEvent(new Event('nm-dock-inspector'))}>
+      更多颜色与鼠标设置
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m9 6 6 6-6 6"/></svg>
     </button>
-    {open&&controls}
-  </div>;
+  </section>;
+  return createPortal(controls,target);
 }

@@ -1,78 +1,53 @@
-.nm-pen-settings,.nm-pen-popover {
-  --ink-accent:#5751c5;
-  --ink-soft:#edecff;
-  --ink-line:#dedee8;
-  --ink-surface:#fff;
-  --ink-text:#242431;
-  --ink-muted:#61616f;
-  color:var(--ink-text);
-  font-size:12px;
-  line-height:1.4;
+#nm-dock-pen .nm-pen-settings {
+  --ink-accent:var(--nm-accent,#5751c5);
+  --ink-soft:var(--nm-selected,#edecff);
+  --ink-line:var(--nm-rule,#dedee8);
+  --ink-muted:var(--nm-muted,#61616f);
+  color:var(--nm-ink,#242431);
+  font:13px/1.4 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;
+  width:100%;box-sizing:border-box;white-space:normal;
 }
-.nm-pen-settings.dark,.nm-pen-popover.dark {
-  --ink-accent:#b3afff;
-  --ink-soft:#3a3763;
-  --ink-line:#464651;
-  --ink-surface:#26262e;
-  --ink-text:#f1f1f7;
-  --ink-muted:#babac8;
-}
-.nm-pen-settings {border-top:1px solid var(--ink-line);padding-top:4px}
-.excalidraw .panelColumn>.nm-pen-settings {order:-1;border-top:0;border-bottom:1px solid var(--ink-line);padding:0 0 8px}
+.nm-pen-settings.dark {color-scheme:dark}
 .nm-pen-heading,.nm-pen-settings label {display:flex;align-items:center;justify-content:space-between}
-.nm-pen-heading strong {font-size:13px;font-weight:600}
-.nm-pen-heading svg,.nm-pen-settings output {color:var(--ink-accent)}
-.nm-pen-settings output {font-variant-numeric:tabular-nums}
-.nm-pen-settings label {margin-top:10px}
-.nm-pen-settings small {display:block;font-size:11px;color:var(--ink-muted)}
-.nm-pen-presets {display:flex;border:1px solid var(--ink-line);border-radius:9px;padding:2px;gap:2px}
-.nm-pen-presets button {
-  flex:1;min-height:34px;padding:4px 2px;white-space:nowrap;
-  border:none;border-radius:6px;color:inherit;background:none;font:inherit;
-}
-.nm-pen-presets button[aria-pressed=true] {background:var(--ink-soft);color:var(--ink-accent);font-weight:600}
+.nm-pen-heading strong {font-size:14px;font-weight:600}
+.nm-pen-settings output {font-variant-numeric:tabular-nums;color:var(--ink-accent)}
+.nm-pen-settings label {margin-top:8px}
+.nm-pen-settings small {display:block;font-size:12px;color:var(--ink-muted)}
 .nm-pen-settings input {accent-color:var(--ink-accent);cursor:pointer}
-.nm-pen-settings input[type=range] {display:block;width:100%;height:28px;margin:0;touch-action:pan-y}
-.nm-pen-settings .nm-pen-toggle {min-height:34px;margin-top:2px;cursor:pointer}
-.nm-pen-toggle input {width:18px;height:18px;margin:0}
-.nm-pen-popover {position:fixed;top:calc(96px + env(safe-area-inset-top,0px));left:12px;z-index:21}
-.nm-pen-popover .nm-pen-settings,.nm-pen-trigger {
-  background:var(--ink-surface);border:1px solid var(--ink-line);color:var(--ink-text);box-shadow:0 4px 16px #19192a16;
+.nm-pen-settings input[type=range] {display:block;width:100%;height:32px;margin:0;padding:0;touch-action:pan-y}
+.nm-pen-settings .nm-pen-toggle {min-height:36px;margin-top:2px;cursor:pointer}
+.nm-pen-toggle input {width:18px;height:18px;margin:0;flex:none}
+.nm-pen-presets {display:flex;border:1px solid var(--ink-line);border-radius:10px;padding:2px;gap:2px}
+#nm-dock-pen .nm-pen-settings button {
+  cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;
+  font:inherit;border:0;background:none;color:inherit;border-radius:8px;
+  min-height:40px;padding:4px;
 }
-.nm-pen-trigger {-webkit-tap-highlight-color:transparent;display:flex;align-items:center;gap:7px;min-height:40px;padding:6px 12px;border-radius:22px}
-.nm-pen-trigger svg,.nm-pen-trigger[aria-expanded=true] {color:var(--ink-accent)}
-.nm-pen-popover .nm-pen-settings {
-  margin-top:6px;width:min(252px,calc(100vw - 24px));padding:6px 14px 12px;
-  max-height:calc(100vh - 166px);max-height:calc(100dvh - 166px - env(safe-area-inset-top,0px));
-  overflow:auto;overscroll-behavior:contain;border-radius:12px;
+#nm-dock-pen .nm-pen-settings button:focus-visible {
+  outline:2px solid var(--ink-accent);outline-offset:-2px;
 }
-@media(pointer:coarse) {
-  .nm-pen-settings .nm-pen-toggle,.nm-pen-presets button {min-height:40px}
+#nm-dock-pen .nm-pen-presets button {flex:1;white-space:nowrap;justify-content:center}
+#nm-dock-pen .nm-pen-settings button[aria-pressed=true] {
+  background:var(--ink-soft);color:var(--ink-accent);font-weight:600;
+}
+.nm-pen-settings.dark .nm-pen-ink {filter:var(--theme-filter,invert(93%) hue-rotate(180deg))}
+.nm-pen-colors {display:flex;align-items:center;justify-content:space-between;margin-top:6px}
+#nm-dock-pen .nm-pen-colors button {
+  flex:1;height:40px;max-width:60px;display:grid;place-items:center;
+}
+.nm-pen-colors span {display:block;width:21px;height:21px;border-radius:50%;box-shadow:0 0 0 1px #8882}
+.nm-pen-colors button[aria-pressed=true] span {outline:1.5px solid currentColor;outline-offset:3px}
+#nm-dock-pen .nm-pen-settings .nm-pen-more {
+  display:flex;align-items:center;justify-content:space-between;color:var(--ink-accent);
+  padding:0 2px;margin-top:4px;width:100%;
+}
+@media(hover:hover){
+  #nm-dock-pen .nm-pen-settings button:hover {background:var(--ink-soft)}
+}
+@media(pointer:coarse){
+  .nm-pen-settings .nm-pen-toggle {min-height:40px}
   .nm-pen-settings input[type=range] {height:36px}
 }
 .nm-pen-preview {position:fixed;inset:0;pointer-events:none;z-index:24}
-
-/* The four usual colors are available with a full touch target. Keep the
-   original color picker, opacity and mouse controls one disclosure away. */
-.excalidraw .panelColumn.nm-pen-compact>:not(.nm-pen-settings) {display:none}
-.excalidraw .panelColumn.nm-pen-compact>.nm-pen-settings {border-bottom:none;padding-bottom:0}
-.nm-pen-settings.dark .nm-pen-ink,.nm-pen-popover.dark .nm-pen-ink {filter:var(--theme-filter,invert(93%) hue-rotate(180deg))}
-.nm-pen-colors {display:flex;align-items:center;justify-content:space-between;margin:6px 0 0}
-.nm-pen-colors button {
-  width:40px;height:40px;border-radius:10px;border:none;display:grid;place-items:center;
-  color:var(--ink-accent);background:transparent;padding:0;touch-action:manipulation;
-}
-.nm-pen-colors button[aria-pressed=true] {background:var(--ink-soft)}
-.nm-pen-colors button:hover {box-shadow:inset 0 0 0 1px var(--ink-line)}
-.nm-pen-colors span,.nm-pen-trigger-color {display:block;width:21px;height:21px;border-radius:50%;box-shadow:0 0 0 1px #8882}
-.nm-pen-colors button[aria-pressed=true] span {outline:1.5px solid currentColor;outline-offset:3px}
-.nm-pen-trigger-color {width:13px;height:13px}
-.nm-pen-trigger .nm-pen-trigger-color+svg {display:none}
-.nm-pen-more {
-  display:flex;align-items:center;justify-content:space-between;color:var(--ink-accent);font:inherit;
-  border:0;padding:0 2px;min-height:40px;margin-top:4px;background:none;width:100%;
-}
-.nm-pen-more span {font-size:17px}
-.nm-pen-more:hover {background:var(--ink-soft)}
 [data-nm-eraser] .excalidraw .HintViewer>span {display:none}
 [data-nm-eraser] .excalidraw .HintViewer::after {content:"只擦除手写笔迹，松开后生效";font-size:12px;color:var(--text-primary-color,#666)}

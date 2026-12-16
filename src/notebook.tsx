@@ -6,6 +6,8 @@ import {matchRows,searchRows} from './notebook-model.mjs';
 import {checkTask,insertPage,selectedNode} from './notebook-actions';
 import {CardTools} from './notebook-cards';
 import './notebook.css';
+import {Dock} from './dock';
+import {BoardLibrary} from './board-library';
 
 const paths={
   pen:'M15 5l4 4M3 21l5-1L21 7a2 2 0 0 0 0-3l-1-1a2 2 0 0 0-3 0L4 16Z',
@@ -23,24 +25,6 @@ const paths={
 };
 function Icon({name}:{name:keyof typeof paths}){
   return <svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]}/></svg>;
-}
-function WritingTools({api}:{api:Editor}){
-  const [tool,setTool]=useState(api.getAppState().activeTool.type);
-  useEffect(()=>{
-    let active=api.getAppState().activeTool.type;
-    setTool(active);
-    return api.onChange((_,app)=>{
-      if(active!==app.activeTool.type){active=app.activeTool.type;setTool(active);}
-    });
-  },[api]);
-  const history=(name:string)=>document.querySelector<HTMLButtonElement>('.excalidraw [data-testid="button-'+name+'"]')?.click();
-  return <div className="nm-write" data-tool={tool}>
-    <button title="画笔" aria-label="切换画笔" aria-pressed={tool==='freedraw'} onClick={()=>api.setActiveTool({type:'freedraw'})}><Icon name="pen"/></button>
-    <button title="橡皮" aria-label="切换橡皮" aria-pressed={tool==='eraser'} onClick={()=>api.setActiveTool({type:'eraser'})}><Icon name="eraser"/></button>
-    <i/>
-    <button title="撤销" aria-label="快速撤销" onClick={()=>history('undo')}><Icon name="undo"/></button>
-    <button title="重做" aria-label="快速重做" onClick={()=>history('redo')}><Icon name="redo"/></button>
-  </div>;
 }
 const templates=[
   ['plan','今日计划','三项待办和随手记'],['map','思维导图','一个主题和三个分支'],
@@ -61,15 +45,15 @@ function Preview({type}:{type:string}){
   </svg>;
 }
 type Tab='画布'|'查找'|'待办'|'插入';
-type Props={api:Editor|null;id:string;name:string;list:{id:string;name:string}[];message:string;connected:boolean;locked:boolean;align:ReactNode;onSwitch:(id:string)=>void;onCloud:()=>void;onSync:()=>void;onNew:()=>void;onRename:()=>void};
+type Props=Pick<React.ComponentProps<typeof BoardLibrary>,'folders'|'trash'|'onAction'|'preview'|'list'>&{api:Editor|null;id:string;name:string;message:string;connected:boolean;locked:boolean;align:ReactNode;onSwitch:(id:string)=>void;onCloud:()=>void;onSync:()=>void;onFit:()=>void;onNew:()=>void;onRename:()=>void};
 function pins():string[]{try{const ids=JSON.parse(localStorage.getItem('nm-pins')||'[]');return Array.isArray(ids)?ids:[];}catch{return [];}}
-export function Notebook({api,id,name,list,message,connected,locked,align,onSwitch,onCloud,onSync,onNew,onRename}:Props){
+export function Notebook({api,id,name,list,folders,trash,onAction,preview,message,connected,locked,align,onSwitch,onCloud,onSync,onFit,onNew,onRename}:Props){
   const dialog=useRef<HTMLDialogElement>(null);
   const [tab,setTab]=useState<Tab|null>(null),[query,setQuery]=useState(''),[pinned,setPinned]=useState(pins);
   const [rows,setRows]=useState<ReturnType<typeof searchRows>>([]),[error,setError]=useState(''),[saving,setSaving]=useState(false);
   const [limit,setLimit]=useState(50);
   const [focus,setFocus]=useState(false);
-  const [touchEdit,setTouchEdit]=useState(()=>localStorage.getItem('nm-touch-edit')==='yes');
+  const [touchEdit,setTouchEdit]=useState(()=>{try{return localStorage.getItem('nm-touch-edit')==='yes';}catch{return false;}});
   useEffect(()=>{
     document.documentElement.dataset.nmTouch=touchEdit?'edit':'pan';
     try{localStorage.setItem('nm-touch-edit',touchEdit?'yes':'no');}catch{}
@@ -89,10 +73,9 @@ export function Notebook({api,id,name,list,message,connected,locked,align,onSwit
     if(t==='查找'||t==='待办')setRows(searchRows(api.getSceneElements()));
   };
   useEffect(()=>{
-    const boards=()=>open('画布');
     const branch=()=>insert('branch');
-    window.addEventListener('nm-boards',boards);window.addEventListener('nm-branch',branch);
-    return()=>{window.removeEventListener('nm-boards',boards);window.removeEventListener('nm-branch',branch);};
+    window.addEventListener('nm-branch',branch);
+    return()=>{window.removeEventListener('nm-branch',branch);};
   });
   const focusEditor=()=>document.querySelector<HTMLElement>('.canvas .excalidraw')?.focus({preventScroll:true});
   const hide=()=>{dialog.current?.close();setTab(null);focusEditor();};
@@ -150,30 +133,19 @@ export function Notebook({api,id,name,list,message,connected,locked,align,onSwit
     setPinned(next);try{localStorage.setItem('nm-pins',JSON.stringify(next));}catch{setError('已在本次会话置顶');}
   };
   const found=tab==='查找'||tab==='待办'?matchRows(rows,query,tab==='待办') as typeof rows:[];
-  const canvases=tab==='画布'?(list.length?list:[{id,name}]).filter(c=>c.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())).sort((a,b)=>Number(pinned.includes(b.id))-Number(pinned.includes(a.id))):[];
   const warning=/失败|错误|暂缓|暂停|冲突|两端|失效|上限|未恢复|需处理|请立即|异常|不同版本|请确认|请在云端|无法|检查失败|暂未恢复|尚未/.test(message);
   const state=warning?'warn':!online?'offline':!connected?'local':/已同步|与云端同步|云端已|已恢复原/.test(message)?'ok':/正在|稍后|等待|已排队/.test(message)?'pending':'ready';
   const label=({warn:'检查同步',offline:'离线',local:'本机',ok:'已同步',ready:'已连接',pending:'同步中'})[state];
   return <>
     {api&&!locked&&!tab&&<CardTools api={api} add={()=>insert('branch')}/>}
-    <div className="nm-notebook" data-focus={focus} data-state={state} role="group" aria-label="笔记工具">
-      <button className="nm-open" title={name+' · 画布、查找 (Ctrl / ⌘ K) 和待办'} aria-label="画布与笔记" onClick={()=>open('画布')}><Icon name="pages"/><b>{name}</b></button>
-      <button className="nm-add" title="插入计划、导图、手帐或笔记" aria-label="插入模板" onClick={()=>open('插入')}><Icon name="plus"/></button>
-      <i/>{align}
-      <button className="nm-touch-mode" aria-label="手指编辑" title="手指编辑" aria-pressed={touchEdit} onClick={()=>{
-        setTouchEdit(!touchEdit);
-        setTip(touchEdit?'单指移动，双指缩放':'手指可选取、移动和编辑，手写在画笔中开启');
-      }}>
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M9 10V5a1.65 1.65 0 0 1 3.3 0v6-2a1.6 1.6 0 0 1 3.2 0v2a1.6 1.6 0 0 1 3.2 0v1a1.45 1.45 0 0 1 2.9 0v3c0 4-2 6.2-6.3 6.2h-2c-2 0-3.5-1-5.2-3L4 13.4c-1.4-2 .5-3.4 2-2.4l3 2.2V10Z"/>
-        </svg>
-      </button>
-      {focus&&api&&<WritingTools api={api}/>}
-      <button title={focus?'退出专注':'专注书写'} aria-label="专注书写" aria-pressed={focus} onClick={()=>{setFocus(!focus);setTip(focus?'':'专注书写 · 再点一次退出');}}><Icon name="focus"/></button>
-      <i/>
-      <button className="nm-state" title={message+' · 查看云端与共享'} aria-label={'云端与共享，'+label} onClick={onCloud}><span/>{label}</button>
-      {connected&&<button className="nm-sync-button" disabled={locked} title="立即以本机版本覆盖云端" aria-label="同步：以本机内容覆盖云端" onClick={onSync}><Icon name="sync"/></button>}
-    </div>
+    {api&&<Dock api={api} state={state} name={name} locked={locked} align={align} focus={focus} touchEdit={touchEdit}
+      onBoard={()=>open('画布')} onSearch={()=>open('查找')} onTodos={()=>open('待办')} onInsert={()=>open('插入')} onFit={onFit}
+      onFocus={()=>{setFocus(!focus);setTip(focus?'':'专注书写 · 再点一次退出');}}
+      onTouch={()=>{setTouchEdit(!touchEdit);setTip(touchEdit?'单指移动，双指缩放':'手指可选取、移动和编辑，手写在画笔中开启');}}
+      cloud={<>
+        <button className="nm-state" title={message+' · 查看云端与共享'} aria-label={'云端与共享，'+label} onClick={onCloud}><Icon name="cloud"/><span/><b>{label}</b></button>
+        {connected&&<button className="nm-sync-button" disabled={locked} title="立即以本机版本覆盖云端" aria-label="同步：以本机内容覆盖云端" onClick={onSync}><Icon name="sync"/></button>}
+      </>}/>}
     {tip&&online&&!warning&&<span className="nm-tip" role="status">{tip}</span>}
     <button className="nm-sync-status" role="status" data-alert={warning||!online} title={message} onClick={onCloud}>{online?message:connected?'离线编辑中，联网后自动同步':'离线编辑中，内容保存在本机'}</button>
     <dialog className="nm-book" aria-label="画布与笔记" ref={dialog} onCancel={e=>{e.preventDefault();hide();}} onClick={e=>{if(e.target===e.currentTarget)hide();}} onKeyDown={e=>e.stopPropagation()}>
@@ -184,14 +156,10 @@ export function Notebook({api,id,name,list,message,connected,locked,align,onSwit
         </div>
         {tab!=='插入'&&<label className="nm-query"><Icon name="search"/><input ref={input} type="search" aria-label="关键词" placeholder={tab==='画布'?'搜索画布名称':tab==='待办'?'筛选本页待办':'查找本页文字、表格和笔记'} value={query} onChange={e=>{setQuery(e.target.value);setLimit(50);}} onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing&&found.length){e.preventDefault();e.stopPropagation();locate(found[0].target);}}}/></label>}
         {error&&<p role="alert">{error}</p>}
+        {tab==='画布'?<BoardLibrary id={id} list={list.length?list:[{id,name}]} folders={folders} trash={trash}
+          query={query} pinned={pinned} connected={connected} locked={locked} onPin={togglePin}
+          onSwitch={target=>{hide();onSwitch(target);}} preview={preview} onAction={onAction}/>:
         <div className="nm-book-list" key={tab+query}>
-          {tab==='画布'&&<>
-            {canvases.map(c=><div className="nm-row" key={c.id} data-current={c.id===id}>
-              <button className="nm-result" disabled={locked||(!connected&&c.id!==id)} onClick={()=>{hide();onSwitch(c.id);}}><Icon name="pages"/><span>{c.name}</span>{c.id===id&&<Icon name="tick"/>}</button>
-              <button aria-label={(pinned.includes(c.id)?'取消置顶':'置顶')+c.name} title="在此设备置顶" aria-pressed={pinned.includes(c.id)} onClick={()=>togglePin(c.id)}><Icon name="pin"/></button>
-            </div>)}
-            {!canvases.length&&<p>没有匹配的画布</p>}
-          </>}
           {(tab==='查找'||tab==='待办')&&<>
             <small>{tab==='待办'?found.filter(r=>r.done).length+' / '+found.length+' 已完成':'本页 '+found.length+' 条结果'}</small>
             {found.slice(0,limit).map(row=><div className="nm-row" key={row.id+':'+row.block} data-done={row.done}>
@@ -210,7 +178,7 @@ export function Notebook({api,id,name,list,message,connected,locked,align,onSwit
               {type==='task'?<Icon name="tick"/>:<Preview type={type}/>}
               <strong>{title}</strong><small>{desc}</small>
             </button>)}</div>}
-        </div>
+        </div>}
         <div className="nm-book-actions">
           {tab==='画布'&&<><button disabled={!connected||locked} onClick={()=>{hide();onRename();}}><Icon name="pen"/>重命名画布</button>
           <button className="nm-primary" disabled={!connected||locked} onClick={()=>{hide();onNew();}}><Icon name="plus"/>新建画布</button></>}

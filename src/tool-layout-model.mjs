@@ -15,11 +15,44 @@ export const TOOLS=[
 const ids=TOOLS.map(tool=>tool.id);
 const known=value=>Array.isArray(value)?value.filter(id=>ids.includes(id)):[];
 
-// Reject foreign IDs and duplicates. New tools appear when the app is updated,
-// without replacing the user's existing order or making fixed controls optional.
+const presets={
+  pen:['freedraw','eraser','lasso'],
+  computer:['text','table','rectangle','arrow']
+};
+export const layoutKey=mode=>'never-map-tool-layout-v2-'+mode;
+export function defaultTools(mode){
+  const visible=presets[mode]||presets.computer;
+  const hidden=ids.filter(id=>!visible.includes(id));
+  return {order:[...visible,...hidden],hidden};
+}
+// The full catalog remains accessible in both modes. Only the shortcuts change.
 export function toolLayout(value){
   const order=Array.from(new Set([...known(value?.order),...ids]));
-  return {order,hidden:order.filter(id=>known(value?.hidden).includes(id))};
+  const hidden=new Set(known(value?.hidden));
+  return {order,hidden:order.filter(id=>hidden.has(id))};
+}
+
+function parse(value){
+  try{
+    const parsed=JSON.parse(value);
+    return known(parsed?.order).length&&Array.isArray(parsed.hidden)?toolLayout(parsed):null;
+  }catch{return null;}
+}
+export function readModeLayout(storage,mode){
+  try{
+    const existing=parse(storage.getItem(layoutKey(mode)));
+    if(existing)return existing;
+    const legacy=parse(storage.getItem(TOOL_STORAGE));
+    // A v1 reset saved the entire default order. Only user customizations
+    // should override the compact presets when migrating a browser.
+    if(legacy&&(legacy.hidden.length||legacy.order.some((id,i)=>id!==ids[i]))){
+      // Keep the old order and manual exclusions, but do not migrate the
+      // entire flat toolbar into both modes. The original v1 key is preserved.
+      const defaults=defaultTools(mode);
+      return toolLayout({order:legacy.order,hidden:[...defaults.hidden,...legacy.hidden]});
+    }
+  }catch{/* Storage can be disabled on embedded webviews. */}
+  return defaultTools(mode);
 }
 export function moveTool(layout,id,offset){
   const from=layout.order.indexOf(id),to=from+offset;

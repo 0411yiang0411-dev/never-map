@@ -67,25 +67,6 @@ body:has(.context-menu) :is(.nm-notebook,.nm-tip,.nm-sync-status){display:none!i
 .excalidraw .App-mobile-menu .panelColumn{max-height:55dvh;overflow-y:auto}
 :root[data-nm-quick] .App-toolbar-content>button[aria-label="复制"],
 :root[data-nm-quick] .App-toolbar-content>button[aria-label="删除"]{display:none!important}
-body:has(.excalidraw .App-toolbar-content):has([data-testid="toolbar-selection"]:checked) .nm-notebook[data-focus=false]{
-  bottom:calc(17px + env(safe-area-inset-bottom));left:calc(50% - 16px);transform:translateX(-50%);
-  height:42px;max-width:calc(100vw - 149px);padding:0 2px;background:transparent;border:0;box-shadow:none;right:auto;
-  overflow-x:auto;scrollbar-width:none;touch-action:pan-x;overscroll-behavior:contain;
-}
-body:has(.excalidraw .App-toolbar-content):has([data-testid="toolbar-selection"]:checked) :is(.nm-sync-status[data-alert=true],.nm-tip){bottom:calc(73px + env(safe-area-inset-bottom))}
-@media(max-width:520px){
-  body:has(.App-toolbar-content) .nm-notebook[data-focus=false]>button{flex:none;min-width:38px;min-height:38px;padding:4px;margin:0}
-  body:has(.App-toolbar-content) .nm-notebook i,body:has(.App-toolbar-content) .nm-open b{display:none}
-  body:has(.App-toolbar-content) .nm-notebook[data-focus=false] .nm-state{font-size:11px;gap:4px}
-}
-@media(max-width:404px){
-  body:has(.App-toolbar-content) .nm-notebook[data-focus=false]>button{min-width:34px}
-}
-
-body:has(.nm-write) :is(.nm-quick,.nm-node-add){display:none!important}
+body:has(.nm-notebook:is([data-focus=true],[data-expanded=true])) :is(.nm-quick,.nm-node-add){display:none!important}
 :root[data-nm-quick] .selected-shape-actions .panelColumn button:is([aria-label="复制"],[aria-label="删除"]){display:none}
 .excalidraw .context-menu .context-menu-item__label{min-width:0!important}
-@media(max-width:365px){
-  body:has(.App-toolbar-content) .nm-notebook[data-focus=false] .nm-state{font-size:0;min-width:22px;gap:0}
-  body:has(.App-toolbar-content) .nm-notebook[data-focus=false]>button:not(.nm-state){min-width:32px}
-}

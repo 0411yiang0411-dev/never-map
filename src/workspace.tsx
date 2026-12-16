@@ -1,5 +1,4 @@
-import React,{forwardRef,useEffect,useImperativeHandle,useRef,useState} from 'react';
-import {createPortal} from 'react-dom';
+import React,{forwardRef,useCallback,useEffect,useImperativeHandle,useRef,useState} from 'react';
 import {Excalidraw,exportToBlob,serializeAsJSON,CaptureUpdateAction,MainMenu} from '@excalidraw/excalidraw';
 import type {ExcalidrawImperativeAPI,BinaryFiles} from '@excalidraw/excalidraw/types';
 import {RichNotes} from './rich-notes';
@@ -14,13 +13,15 @@ import {sceneBaseline,sceneSignature as signature,mergeIndependent,prepareUpload
 import {storedAccess,rememberAccess,forgetAccess} from './session.mjs';
 import './workspace.css';
 import {Notebook} from './notebook';
+import {frameNotebook} from './notebook-viewport';
 import {QuickBar} from './quick-bar';
-import {ToolLayout} from './tool-layout';
 
 type Drawing={elements:any[];appState:any;files:BinaryFiles};
-type Canvas={id:string;name:string;revision:number};
+type Canvas={id:string;name:string;revision:number;folderId?:string|null;updatedAt?:string};
+type Directory={canvases:Canvas[];folders?:{id:string;name:string}[];trash?:(Canvas&{deletedAt:string})[]};
+type LibraryAction=React.ComponentProps<typeof Notebook>['onAction'];
 type Cache={drawing:Drawing;revision:number|null;pending:boolean;fileKeys:Record<string,string>;lastUploadSignature?:string;manualOverwrite?:boolean;reviewRequired?:boolean;base?:ReturnType<typeof sceneBaseline>;view?:any};
-type BoardHandle={flush:()=>Promise<boolean>;flushLocal:()=>Promise<void>;readCloud:()=>Promise<void>;overwrite:()=>Promise<void>;recover:()=>Promise<void>;recoverCloud:()=>Promise<void>;exportDrawing:()=>Promise<void>;exportPNG:()=>Promise<void>;fitContents:()=>void};
+type BoardHandle={editing:()=>boolean;preview:()=>any[];flush:()=>Promise<boolean>;flushLocal:()=>Promise<void>;readCloud:()=>Promise<void>;overwrite:()=>Promise<void>;recover:()=>Promise<void>;recoverCloud:()=>Promise<void>;exportDrawing:()=>Promise<void>;exportPNG:()=>Promise<void>;fitContents:()=>void};
 const params=new URLSearchParams(location.hash.slice(1));
 const shareToken=params.get('share');
 const nativeBridge=(window as Window & {NeverMapAndroid?:{postMessage:(message:string)=>void}}).NeverMapAndroid;
@@ -54,8 +55,36 @@ async function writeCache(key:string,value:unknown) {
 }
 function download(blob:Blob,name:string) {const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 
+async function decodeDrawing(remote:any,cached:BinaryFiles,known:Map<string,{key:string;dataURL:string}>):Promise<{drawing:Drawing;keys:Record<string,string>}> {
+  if(!remote.scene)return {drawing:blank(),keys:{}};
+  const files:BinaryFiles={};
+  const keys:Record<string,string>={};
+  const entries=Object.entries(remote.scene.files) as [string,any][];
+  const downloads=new Map<string,Promise<string>>();
+  for(let offset=0;offset<entries.length;offset+=4)await Promise.all(entries.slice(offset,offset+4).map(async([fileId,entry])=>{
+    const local=cached[fileId];
+    let dataURL=local && known.get(fileId)?.key===entry.key && known.get(fileId)?.dataURL===local.dataURL ? local.dataURL : '';
+    if(!dataURL){let download=downloads.get(entry.key);if(!download){download=(async()=>{const blob=await(await request(`files/${entry.key}`)).blob();return new Promise<string>((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result as string);r.onerror=reject;r.readAsDataURL(blob);});})();downloads.set(entry.key,download);}dataURL=await download;}
+    const {key,...metadata}=entry;files[fileId]={...metadata,dataURL};keys[fileId]=key;
+  }));
+  const {viewBackgroundColor,theme}=remote.scene.appState || {};
+  return {drawing:{elements:remote.scene.elements,appState:{viewBackgroundColor:viewBackgroundColor||'#ffffff',theme:theme||'light'},files},keys};
+}
+
+async function exportCanvas(drawing:Drawing,name:string,png:boolean){
+  const elements=drawing.elements.filter(el=>!el.isDeleted);
+  if(png&&!elements.length)throw new Error('空画布没有可导出的图形，请导出备份');
+  const blob=png?await exportToBlob({...drawing,elements}):new Blob([serializeAsJSON(elements,drawing.appState,drawing.files,'local')],{type:'application/json'});
+  download(blob,name+(png?'.png':'.excalidraw'));
+}
+
+function localDirectory():Omit<Directory,'canvases'>{
+  try{return JSON.parse(localStorage.getItem('nm-directory')||'{}')||{};}catch{return {};}
+}
 export default function Workspace() {
   const [canvases,setCanvases]=useState<Canvas[]>(cachedCanvases);
+  const [directory,setDirectory]=useState(localDirectory);
+  const directorySeq=useRef(0);
   const [canvasId,setCanvasId]=useState(firstId);
   const [connected,setConnected]=useState(false);
   const [authEpoch,setAuthEpoch]=useState(0);
@@ -84,10 +113,16 @@ export default function Workspace() {
       const quota=await json(await request('usage',{},value));if(!alive.current)return;setUsage(quota);rememberAccess(value);
       if(quota.paused)throw Object.assign(new Error(quota.reason),{status:429});
       if(!boot)setProgress({value:50,label:'正在读取画布列表…'});
-      const list=(await json(await request('canvases',{},value))).canvases as Canvas[];
+      const data:Directory=await json(await request('canvases',{},value));
+      const list=data.canvases;
+      if(!list.length)throw new Error('云端没有可用画布，本机内容已保留');
       if(!alive.current)return;
-      rememberAccess(value);rememberList(list);
-      const id=list.some(c=>c.id===currentId.current)?currentId.current:'main';
+      rememberAccess(value);rememberList(data);
+      const id=list.some(c=>c.id===currentId.current)?currentId.current:list[0].id;
+      if(id!==currentId.current){
+        if(board.current?.editing())throw new Error('请完成当前编辑后再切换已移入回收站的画布');
+        await board.current?.flushLocal();
+      }
       setCanvasId(id);connectedRef.current=true;setConnected(true);setAuthEpoch(e=>e+1);connectFailures.current=0;connectRetry.current=0;
       setProgress({value:100,label:'连接完成 · 正在自动读取云端画布'});
       setMessage('已登录，正在读取云端内容…');setPanel(false);
@@ -120,11 +155,83 @@ export default function Workspace() {
   useEffect(()=>{
     if (!connected) return;
     localStorage.setItem('never-map-last-canvas',canvasId);
-    request(`share?canvas=${encodeURIComponent(canvasId)}`).then(json).then(v=>setShareURL(v.url)).catch(error=>setMessage(error.message));
+    setShareURL('');
+    request(`share?canvas=${encodeURIComponent(canvasId)}`).then(json).then(v=>{if(currentId.current===canvasId&&connectedRef.current)setShareURL(v.url);}).catch(error=>{if(currentId.current===canvasId)setMessage(error.message);});
     const hash=new URLSearchParams(location.hash.slice(1));if(canvasId==='main')hash.delete('canvas');else hash.set('canvas',canvasId);history.replaceState(null,'',`${location.pathname}${location.search}${hash.size?'#'+hash:''}`);
   },[canvasId,connected]);
-  function rememberList(list:Canvas[]){setCanvases(list);try{localStorage.setItem('never-map-canvases',JSON.stringify(list));}catch{}}
-  async function refreshList(){const list=(await json(await request('canvases'))).canvases;if(alive.current)rememberList(list);}
+  function rememberList({canvases:items,folders=[],trash=[]}:Directory){
+    setCanvases(items);setDirectory({folders,trash});
+    try{
+      localStorage.setItem('never-map-canvases',JSON.stringify(items));
+      localStorage.setItem('nm-directory',JSON.stringify({folders,trash}));
+    }catch{}
+  }
+  async function refreshList(){
+    const seq=++directorySeq.current;
+    const data:Directory=await json(await request('canvases'));
+    if(alive.current&&seq===directorySeq.current&&connectedRef.current){
+      rememberList(data);
+      // A second device may have sent this page to the bin. Preserve local
+      // changes separately and let the user restore it before uploading.
+      if(data.trash?.some(page=>page.id===currentId.current)&&data.canvases.length&&!board.current?.editing()){
+        await board.current?.flushLocal();
+        if(seq===directorySeq.current&&alive.current){
+          setCanvasId(data.canvases[0].id);
+          setMessage('当前画布已移到回收站，可在画布目录中恢复');
+        }
+      }
+    }
+    return data;
+  }
+  const preview=useCallback(async(target:string)=>{
+    if(target===canvasId&&board.current)return board.current.preview();
+    const cached:Cache|undefined=await readCache('canvas:'+target);
+    return cached?.drawing.elements||null;
+  },[canvasId]);
+  const onAction:LibraryAction=async(op,target,value)=>{
+    if(working)throw new Error('正在处理上一项操作');
+    const item=canvases.find(c=>c.id===target);
+    if(op==='export'||op==='png'){
+      const png=op==='png';
+      if(target===canvasId&&board.current){
+        if(png)await board.current.exportPNG();else await board.current.exportDrawing();
+        return;
+      }
+      if(!item)throw new Error('请先恢复画布');
+      const cache:Cache|undefined=await readCache('canvas:'+target);
+      let drawing=cache?.drawing;
+      // A pending local version takes priority. Exporting another board never
+      // switches the editor or modifies its revision or upload state.
+      if(connected&&navigator.onLine&&!cache?.pending){
+        const response=await request('canvases/'+encodeURIComponent(target)+'/scene'+(cache?.revision!=null?'?after='+cache.revision:''));
+        if(response.status!==204){
+          const files=cache?.drawing.files||{};
+          const known=new Map(Object.entries(files).map(([key,file])=>[key,{key:cache?.fileKeys?.[key]||'',dataURL:file.dataURL}]));
+          drawing=(await decodeDrawing(await json(response),files,known)).drawing;
+        }
+      }
+      if(!drawing)throw new Error('本机未缓存该画布，请联网后导出');
+      await exportCanvas(drawing,item.name,png);
+      return;
+    }
+    if(!connected||!navigator.onLine)throw new Error('请联网并连接云端后整理画布');
+    const key=encodeURIComponent(target);
+    const routes={
+      newFolder:['folders','POST',{name:value}],
+      renameFolder:['folders/'+key,'PATCH',{name:value}],
+      deleteFolder:['folders/'+key,'DELETE'],
+      trash:['canvases/'+key,'DELETE'],
+      restore:['canvases/'+key+'/restore','POST'],
+      move:['canvases/'+key,'PATCH',{folderId:value||null}]
+    } as const;
+    const [path,method,payload]=routes[op];
+    setWorking(true);
+    try{
+      if(op==='trash'&&target===canvasId&&(board.current?.editing()||!(await board.current?.flush())))throw new Error('当前画布尚有未同步修改，请先同步或导出备份');
+      await request(path,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+      await refreshList();
+    }finally{setWorking(false);}
+  };
   function authLost(){forgetAccess();connectedRef.current=false;setConnected(false);connectRetry.current=Infinity;setPanel(true);setMessage('登录已失效，请重新输入访问密码');}
   async function logout(){await board.current?.flushLocal();forgetAccess();connectedRef.current=false;setConnected(false);connectRetry.current=Infinity;setPassword('');setShareURL('');const hash=new URLSearchParams(location.hash.slice(1));hash.delete('share');history.replaceState(null,'',`${location.pathname}${location.search}${hash.size?'#'+hash:''}`);setMessage('已退出云端登录，本机画布仍保留');}
   async function switchCanvas(id:string) {
@@ -172,12 +279,12 @@ export default function Workspace() {
       {connected&&<button disabled={working} onClick={()=>void logout()}>退出云端登录</button>}
     </aside>}
     {dialog && <div className="canvas-name-modal"><form onSubmit={e=>{e.preventDefault();void submitName();}}><h2>{dialog==='new'?'新建画布':'重命名画布'}</h2><label>画布名称<input autoFocus maxLength={80} value={name} onChange={e=>setName(e.target.value)}/></label><div><button disabled={working || !name.trim()} type="submit">保存</button><button type="button" disabled={working} onClick={()=>setDialog(null)}>取消</button></div></form></div>}
-    {ready && <Board key={canvasId} ref={board} id={canvasId} name={selected?.name || '我的画布'} connected={connected} authEpoch={authEpoch} onAuthLost={authLost} locked={working} notebook={{list:canvases,message,onSwitch:switchCanvas,onCloud:()=>setPanel(true),onSync:()=>void board.current?.overwrite(),onNew:()=>{setName('');setDialog('new');},onRename:()=>{setName(selected?.name||'我的画布');setDialog('rename');}}} menu={<MainMenu>
-      <MainMenu.Item onSelect={()=>window.dispatchEvent(new Event('nm-boards'))}>画布管理</MainMenu.Item>
-      <MainMenu.Separator/>
-      <MainMenu.Item onSelect={()=>void board.current?.exportDrawing()}>导出备份</MainMenu.Item>
-      <MainMenu.Item onSelect={()=>void board.current?.exportPNG()}>导出 PNG</MainMenu.Item>
-      <MainMenu.DefaultItems.LoadScene/><MainMenu.Item onSelect={()=>board.current?.fitContents()}>定位全部内容</MainMenu.Item>
+    {ready && <Board key={canvasId} ref={board} id={canvasId} name={selected?.name || '我的画布'} connected={connected} authEpoch={authEpoch} onAuthLost={authLost} locked={working} notebook={{list:canvases,folders:directory.folders||[],trash:directory.trash||[],onAction,preview,message,onFit:()=>board.current?.fitContents(),onSwitch:switchCanvas,onCloud:()=>setPanel(true),onSync:()=>void board.current?.overwrite(),onNew:()=>{setName('');setDialog('new');},onRename:()=>{setName(selected?.name||'我的画布');setDialog('rename');}}} menu={<MainMenu>
+      <MainMenu.Item className="nm-compact-cloud" onSelect={()=>setPanel(true)}>云端与共享</MainMenu.Item>
+      {connected&&<MainMenu.Item className="nm-compact-cloud" onSelect={()=>void board.current?.overwrite()}>以本机版本覆盖云端</MainMenu.Item>}
+      <MainMenu.Item onSelect={()=>void board.current?.exportDrawing().catch(e=>setMessage('导出失败 · '+e.message))}>导出备份</MainMenu.Item>
+      <MainMenu.Item onSelect={()=>void board.current?.exportPNG().catch(e=>setMessage('PNG 导出失败 · '+e.message))}>导出 PNG</MainMenu.Item>
+      <MainMenu.DefaultItems.LoadScene/><MainMenu.Separator/>
       {nativeBridge&&<MainMenu.Item onSelect={()=>nativeBridge.postMessage(JSON.stringify({type:'appMenu'}))}>应用菜单 / 检查更新</MainMenu.Item>}
       <MainMenu.DefaultItems.ToggleTheme/>
       <MainMenu.DefaultItems.ChangeCanvasBackground/>
@@ -190,8 +297,6 @@ const Board=forwardRef<BoardHandle,{id:string;name:string;connected:boolean;auth
   const [loading,setLoading]=useState(true);
   const [localReady,setLocalReady]=useState(false);
   const [apiReady,setApiReady]=useState<ExcalidrawImperativeAPI|null>(null);
-  const [toolHost,setToolHost]=useState<Element|null>(null);
-  useEffect(()=>{if(!apiReady)return;const root=document.querySelector('.canvas');if(!root)return;let frame=0;const find=()=>{frame=0;const node=root.querySelector('.App-toolbar > .Stack');setToolHost(previous=>previous===node?previous:node);};find();const observer=new MutationObserver(()=>{if(!frame)frame=requestAnimationFrame(find);});observer.observe(root,{childList:true,subtree:true});return()=>{observer.disconnect();cancelAnimationFrame(frame);};},[apiReady]);
   const [selection,setSelection]=useState<{id:string;version:number}|null>(null);
   const [tableSelection,setTableSelection]=useState<{id:string;version:number}|null>(null);
   const [alignEnabled,setAlignEnabled]=useState(()=>localStorage.getItem('never-map-auto-align')!=='off');
@@ -225,7 +330,7 @@ const Board=forwardRef<BoardHandle,{id:string;name:string;connected:boolean;auth
   }
   function failed(error:any){active.current=false;const policy=retryPolicy(error.status,failures.current++);blocked.current=policy.kind;retryAt.current=Date.now()+(policy.kind==='conflict'&&forceUpload.current?1000:policy.delay);if(policy.kind==='auth')onAuthLost();status(policy.kind==='conflict'?'两端有未同步修改，已保留本机备份；请在云端面板选择版本':`同步暂缓：${error.message || '网络连接未完成'}；本机已保留${Number.isFinite(policy.delay)?'，将自动重连':''}`);}
   function healthy(){active.current=true;blocked.current='';retryAt.current=0;failures.current=0;}
-  function fitContents(){const live=api.current?.getSceneElements().filter(e=>!e.isDeleted);if(api.current&&live?.length){api.current.scrollToContent(live,{fitToContent:true,animate:false});fitDone.current=true;}else status('当前本机画布为空；请登录后读取云端');}
+  function fitContents(){const live=api.current?.getSceneElements().filter(e=>!e.isDeleted);if(api.current&&live?.length){frameNotebook(api.current,live,false,1);fitDone.current=true;}else status('当前本机画布为空；请登录后读取云端');}
   function fitFirstContent(){if(!fitDone.current&&latest.current.elements.some(e=>!e.isDeleted))requestAnimationFrame(()=>{if(mounted.current)fitContents();});}
   useEffect(()=>{if(apiReady)fitFirstContent();},[apiReady]);
   function show(drawing:Drawing) {
@@ -234,20 +339,8 @@ const Board=forwardRef<BoardHandle,{id:string;name:string;connected:boolean;auth
     if(api.current) {api.current.addFiles(Object.values(drawing.files));api.current.updateScene({elements:drawing.elements,appState:drawing.appState,captureUpdate:CaptureUpdateAction.NEVER});}
     else setInitial(drawing);
   }
-  async function decode(remote:any):Promise<{drawing:Drawing;keys:Record<string,string>}> {
-    if(!remote.scene)return {drawing:blank(),keys:{}};
-    const files:BinaryFiles={};
-    const keys:Record<string,string>={};
-    const entries=Object.entries(remote.scene.files) as [string,any][];
-    const downloads=new Map<string,Promise<string>>();
-    for(let offset=0;offset<entries.length;offset+=4)await Promise.all(entries.slice(offset,offset+4).map(async([fileId,entry])=>{
-      const local=latest.current.files[fileId];
-      let dataURL=local && known.current.get(fileId)?.key===entry.key && known.current.get(fileId)?.dataURL===local.dataURL ? local.dataURL : '';
-      if(!dataURL){let download=downloads.get(entry.key);if(!download){download=(async()=>{const blob=await(await request(`files/${entry.key}`)).blob();return new Promise<string>((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result as string);r.onerror=reject;r.readAsDataURL(blob);});})();downloads.set(entry.key,download);}dataURL=await download;}
-      const {key,...metadata}=entry;files[fileId]={...metadata,dataURL};keys[fileId]=key;
-    }));
-    const {viewBackgroundColor,theme}=remote.scene.appState || {};
-    return {drawing:{elements:remote.scene.elements,appState:{viewBackgroundColor:viewBackgroundColor||'#ffffff',theme:theme||'light'},files},keys};
+  function decode(remote:any){
+    return decodeDrawing(remote,latest.current.files,known.current);
   }
   function rememberFiles(drawing:Drawing,keys:Record<string,string>){
     fileKeys.current={...fileKeys.current,...keys};
@@ -360,7 +453,7 @@ const Board=forwardRef<BoardHandle,{id:string;name:string;connected:boolean;auth
     if(blocked.current==='network'||blocked.current==='conflict'||blocked.current==='content')retryAt.current=0;
     await resumeCloud();
   }
-  useImperativeHandle(ref,()=>({flush,flushLocal:persist,exportDrawing,exportPNG,fitContents,
+  useImperativeHandle(ref,()=>({editing,preview:()=>latest.current.elements,flush,flushLocal:persist,exportDrawing,exportPNG,fitContents,
     readCloud:()=>manualRead('cloud'),overwrite,recoverCloud:()=>manualRead('cloud-before-overwrite'),recover:()=>manualRead('recovery')}));
   function resumeCloud(background=false):Promise<void>{
     if(recoveryFlight.current)return recoveryFlight.current;
@@ -448,8 +541,8 @@ const Board=forwardRef<BoardHandle,{id:string;name:string;connected:boolean;auth
     return()=>{mounted.current=false;clearInterval(poll);window.removeEventListener('offline',offline);for(const event of ['online','focus','never-map-resume'])window.removeEventListener(event,wake);for(const event of ['pagehide','never-map-pause'])window.removeEventListener(event,save);document.removeEventListener('visibilitychange',background);window.removeEventListener('beforeunload',unload);if(timer.current)clearTimeout(timer.current);if(localTimer.current)clearTimeout(localTimer.current);if(!loadingRef.current)void persist().catch(()=>{});};
   },[]);
   useEffect(()=>{if(localReady && connected){if(blocked.current==='auth'){blocked.current='';retryAt.current=0;}void resumeCloud();}},[localReady,connected,authEpoch]);
-  async function exportDrawing(){if(!api.current)return;download(new Blob([serializeAsJSON(api.current.getSceneElements(),api.current.getAppState(),api.current.getFiles(),'local')],{type:'application/json'}),`${name}.excalidraw`);}
-  async function exportPNG(){if(!api.current)return;try{download(await exportToBlob({elements:api.current.getSceneElements(),appState:api.current.getAppState(),files:api.current.getFiles()}),`${name}.png`);}catch{status('PNG 导出失败，请导出画布文件');}}
+  async function exportDrawing(){if(!api.current)return;await exportCanvas({elements:[...api.current.getSceneElements()],appState:api.current.getAppState(),files:api.current.getFiles()},name,false);}
+  async function exportPNG(){if(!api.current)return;await exportCanvas({elements:[...api.current.getSceneElements()],appState:api.current.getAppState(),files:api.current.getFiles()},name,true);}
   function refreshSelection(elements:readonly any[],appState:any){
     selectionDirty.current=false;
     const picked=elements.find(e=>!e.isDeleted && (appState.selectedElementIds[e.id] || appState.editingTextElement?.id===e.id) && (e.type==='text' || e.customData?.richNote)) || elements.find(e=>e.type==='text' && !e.isDeleted && e.containerId && appState.selectedElementIds[e.containerId]);
@@ -460,11 +553,10 @@ const Board=forwardRef<BoardHandle,{id:string;name:string;connected:boolean;auth
   useEffect(()=>()=>{if(selectionTimer.current)clearTimeout(selectionTimer.current);},[]);
   const toolbar=<div className="nm-canvas-tools"><TableTools api={apiReady} selection={tableSelection} onStatus={status}/><LassoTools api={apiReady}/></div>;
   return <>
-    <ToolLayout api={apiReady}/>
     {apiReady&&!locked&&!loading&&<QuickBar api={apiReady}/>}
     <DeviceInput api={apiReady}/>
     <HandwritingEraser api={apiReady}/>
-    {toolHost&&createPortal(toolbar,toolHost)}
+    <div hidden>{toolbar}</div>
     <RichNotes api={apiReady} selection={selection} onStatus={status}/>
     <Notebook {...notebook} api={apiReady} id={id} name={name} locked={locked} connected={connected} align={<AutoAlign api={apiReady} enabled={alignEnabled} onToggle={()=>setAlignEnabled(previous=>{const next=!previous;localStorage.setItem('never-map-auto-align',next?'on':'off');return next;})}/>}/>
     <section className="canvas" data-loading={loading || locked}>{initial && <Excalidraw initialData={{...initial,appState:{...initial.appState,objectsSnapModeEnabled:alignEnabled}}} langCode="zh-CN" objectsSnapModeEnabled={alignEnabled} gridModeEnabled={alignEnabled?false:undefined} onPaste={(data,event)=>handleTablePaste(api.current,event,data.text || '',status)} excalidrawAPI={value=>{api.current=value;setApiReady(value);}} onChange={(elements,appState,files)=>{

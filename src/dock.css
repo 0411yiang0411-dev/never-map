@@ -1,0 +1,205 @@
+/* The canvas keeps its native input handlers and dialogs. Only the dock
+   presents persistent tools. Never move the native toolbar to the bottom:
+   Excalidraw measures that element as a top inset when fitting a scene. */
+.excalidraw :is(.App-toolbar.Island,.main-menu-trigger,.sidebar-trigger__label-element,.mobile-misc-tools-container,.HintViewer){display:none!important}
+.excalidraw .App-toolbar-content>button:not([data-testid]){display:none!important}
+body:has(.nm-notebook:not([data-panel=inspector]):not([data-tool=selection])):not(:has(.excalidraw-wysiwyg,.nm-table-inline,.inline-rich-editor)) .excalidraw:not(.excalidraw--mobile) .selected-shape-actions{display:none}
+body:has(.nm-notebook[data-expanded=true]) :is(.nm-node-add,.nm-tip,.nm-sync-status){display:none!important}
+body:has(.nm-notebook[data-file=true]) .excalidraw .main-menu-trigger~.dropdown-menu{
+  position:fixed;top:auto;bottom:calc(74px + env(safe-area-inset-bottom));left:auto;right:12px;
+  max-height:calc(100dvh - 94px - env(safe-area-inset-bottom));max-width:calc(100vw - 24px);
+  overflow:auto;overscroll-behavior:contain;width:min(288px,calc(100vw - 24px));margin:0;transform:none;pointer-events:auto;
+  background:var(--nm-sheet);border-radius:15px;border:1px solid var(--nm-rule);box-shadow:var(--nm-shadow)
+}
+body:has(.nm-notebook[data-panel=inspector]) .excalidraw:not(.excalidraw--mobile) .selected-shape-actions .App-menu__left{
+  position:fixed;top:auto;bottom:calc(75px + env(safe-area-inset-bottom));left:clamp(10px,50vw - 110px,100vw - 248px);
+  max-height:calc(100dvh - 100px - env(safe-area-inset-bottom));overflow:auto;overscroll-behavior:contain
+}
+.nm-notebook{
+  --hit:40px;--pad:4px;--left-reserve:244px;--right-reserve:68px;
+  --space:calc(100vw - var(--left-reserve) - var(--right-reserve));
+  position:fixed;bottom:calc(10px + env(safe-area-inset-bottom));z-index:18;
+  width:max-content;max-width:var(--space);padding:var(--pad);font-size:13px;
+  left:max(var(--left-reserve),50vw - var(--half, 50vw));
+  user-select:none;-webkit-tap-highlight-color:transparent;white-space:nowrap
+}
+
+.nm-strip,.nm-shortcuts,.nm-cloud-tools{display:flex;align-items:center;gap:2px}
+.nm-notebook .nm-strip button{min-width:var(--hit);min-height:var(--hit);flex:none;padding:6px;gap:6px}
+.nm-strip{--gap:2px}
+.nm-shortcuts{width:calc((var(--hit) + var(--gap)) * var(--count) - var(--gap));scroll-snap-type:x mandatory;min-width:0;overflow:auto hidden;scrollbar-width:none;position:relative;touch-action:pan-x;overscroll-behavior-x:contain}
+.nm-notebook .nm-shortcuts>button[data-dock-tool]{width:var(--cell,var(--hit));min-width:0;scroll-snap-align:start}
+.nm-shortcuts[data-overflow]{background:var(--nm-tint);border-radius:10px}
+.nm-shortcuts::-webkit-scrollbar{display:none}
+.nm-strip i{height:20px;flex:0 0 1px;background:var(--nm-rule);margin-inline:4px}
+.nm-notebook :is(.nm-strip,.nm-catalog,.nm-mode-picker) button:is([aria-pressed=true],[aria-expanded=true]){
+  background:var(--nm-selected);color:var(--nm-accent)
+}
+.nm-notebook .nm-strip .nm-open{padding-inline:10px;color:var(--nm-accent)}
+.nm-open b{font-weight:600;color:var(--nm-ink);max-width:min(11vw,118px);overflow:hidden;text-overflow:ellipsis}
+.nm-notebook .nm-strip .nm-mode-switch{background:var(--nm-tint);padding-inline:10px 7px;color:var(--nm-accent);margin-right:2px}
+.nm-mode-switch b{font-weight:600}
+.nm-notebook .nm-strip :is(.nm-mode-switch,.nm-ink) svg:last-child{height:13px;width:13px}
+.nm-notebook .nm-strip .nm-ink{gap:3px}
+.nm-ink span{width:17px;height:17px;border-radius:50%;box-shadow:0 0 0 1px #85859966}
+:root[data-nm-theme=dark] .nm-ink span{filter:invert(93%) hue-rotate(180deg)}
+.nm-notebook .nm-strip .nm-all{color:var(--nm-accent)}
+.nm-notebook .nm-strip .nm-state{position:relative;color:var(--nm-muted);font-size:12px;padding-inline:10px;gap:8px}
+.nm-state b{font-weight:500}
+.nm-state span{position:absolute;left:23px;top:21px;width:10px;height:10px;border-radius:50%;background:var(--nm-muted);border:2px solid var(--nm-sheet)}
+.nm-notebook[data-state=ok] .nm-state span{background:#13a481}
+.nm-notebook[data-state=pending] .nm-state span{background:#827bea}
+.nm-notebook:is([data-state=offline],[data-state=warn]) .nm-state span{background:#e69929}
+.nm-notebook .nm-strip .nm-sync-button{position:static;box-shadow:none;margin:0}
+.nm-notebook button:focus-visible{outline:2px solid var(--nm-accent);outline-offset:-2px}
+.nm-fly{
+  position:absolute;bottom:calc(100% + 9px);left:50%;transform:translateX(-50%);
+  color:var(--nm-ink);background:var(--nm-sheet);border:1px solid var(--nm-rule);
+  border-radius:17px;box-shadow:0 8px 32px #16153020,0 2px 6px #1615300b;
+  max-height:calc(100dvh - 96px - env(safe-area-inset-bottom));max-width:calc(100vw - 24px);
+  overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:9px;white-space:normal
+}
+#nm-dock-pen{width:280px;padding:10px 16px 6px}
+.nm-fly:is(.nm-mode-picker,.nm-catalog) button{
+  display:flex;align-items:center;justify-content:center;gap:7px;min-height:40px;min-width:40px;
+  font:inherit;font-weight:500;background:none;color:inherit;border:none;border-radius:10px;padding:6px 8px
+}
+.nm-fly:is(.nm-mode-picker,.nm-catalog) button[aria-pressed=true]{background:var(--nm-selected);color:var(--nm-accent)}
+@media(hover:hover){
+  .nm-notebook :is(.nm-strip,.nm-catalog,.nm-mode-picker) button:not(:disabled):not([aria-pressed=true]):hover{background:var(--nm-tint);color:var(--nm-accent)}
+}
+.nm-mode-picker{width:255px}
+.nm-mode-picker.nm-fly button[data-mode-choice]{width:100%;padding:10px 12px;gap:13px;text-align:left}
+.nm-mode-picker button span{flex:1}
+.nm-mode-picker strong,.nm-catalog-head strong{display:block;font-size:14px;font-weight:600}
+.nm-mode-picker small,.nm-family small{color:var(--nm-muted);font-size:12px}
+.nm-touch{display:none;border-top:1px solid var(--nm-rule);margin-top:6px;padding-top:5px}
+.nm-touch button{width:100%}
+.nm-touch button span{text-align:right}
+.nm-catalog{width:411px;padding:8px 13px 10px}
+.nm-catalog-head,.nm-family,.nm-settings{display:flex;align-items:center;gap:5px}
+.nm-catalog-head{justify-content:space-between;padding-left:5px}
+.nm-catalog.nm-fly .nm-catalog-head .nm-tool-customize{font-size:12px;color:var(--nm-accent)}
+.nm-family,.nm-settings{border-top:1px solid var(--nm-rule);padding:5px 0}
+.nm-family small{flex:0 0 40px;text-align:center}
+.nm-family>div{flex:1;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px}
+.nm-catalog.nm-fly .nm-family button[data-catalog]{flex-direction:column;gap:3px;padding:6px 0;font-size:12px}
+.nm-catalog.nm-fly .nm-family button[data-catalog=mermaid]{font-size:11px}
+.nm-settings{padding-bottom:0;justify-content:space-evenly}
+.nm-catalog.nm-fly .nm-settings button[aria-label] {flex-direction:column;font-size:12px;gap:4px}
+.nm-settings [aria-label="自动对齐"]::after,.nm-settings [aria-label="连续绘制"]::after,.nm-settings [aria-label="专注书写"]::after{content:attr(aria-label)}
+@media(any-pointer:coarse){.nm-touch{display:block}.nm-notebook{--hit:42px}}
+@media(max-width:1099px){
+  .nm-strip,.nm-shortcuts,.nm-cloud-tools{--gap:0px;gap:0}
+  .nm-open b{max-width:76px}
+  .nm-strip i{margin-inline:3px}
+}
+@media(max-width:967px){
+  .nm-notebook .nm-strip .nm-open b,.nm-notebook .nm-state b{display:none}
+  .nm-notebook .nm-strip .nm-open{padding-inline:6px}
+  .nm-notebook .nm-strip .nm-mode-switch{gap:3px;padding-inline:6px}
+}
+@media(max-width:846px){
+  .nm-notebook{--hit:38px}
+  .nm-notebook .nm-mode-switch b{display:none}
+  .nm-strip i{margin-inline:2px}
+  .nm-notebook .nm-strip .nm-mode-switch{gap:1px;margin:0}
+}
+/* On phones the native undo pair remains outside the dock. Free the old
+   full-width footer hit area for drawing and leave native sheets usable. */
+body:has(.excalidraw--mobile) .nm-notebook{--left-reserve:9px;--right-reserve:9px;--hit:40px;--pad:3px}
+.excalidraw--mobile .App-bottom-bar:not(:has(.App-mobile-menu)){pointer-events:none}
+.excalidraw--mobile .App-bottom-bar:not(:has(.App-mobile-menu))>.Island{
+  background:none;box-shadow:none;border:none;pointer-events:none
+}
+.excalidraw--mobile .App-bottom-bar:not(:has(.App-mobile-menu)) .App-toolbar-content{
+  background:none;pointer-events:none;padding:0;height:0;min-height:0
+}
+.excalidraw--mobile .App-toolbar-content>div:has([data-testid=button-undo]){
+  position:fixed;left:10px;bottom:calc(74px + env(safe-area-inset-bottom));background:var(--nm-sheet);
+  border-radius:12px;padding:2px;pointer-events:auto;box-shadow:var(--nm-shadow);border:1px solid var(--nm-rule)
+}
+body:has(.nm-notebook[data-expanded=true],.App-mobile-menu) .excalidraw--mobile .App-toolbar-content>div:has([data-testid=button-undo]){display:none!important}
+.nm-shape-done{position:fixed;bottom:calc(16px + env(safe-area-inset-bottom));right:24px;z-index:19;border:0;border-radius:9px;background:var(--nm-selected);color:var(--nm-accent);min-height:38px;padding-inline:18px;font-size:14px}
+.excalidraw--mobile .App-bottom-bar:has(.App-mobile-menu) .App-toolbar-content{height:30px}
+body:has(.excalidraw--mobile .sidebar) .nm-notebook{display:none}
+@media(max-width:560px){
+  .nm-notebook .nm-strip .nm-sync-button{display:none}
+  .nm-notebook .nm-strip .nm-mode-switch{padding-inline:3px}
+}
+body:has(.excalidraw--mobile) .nm-state b{display:none}
+body:has(.excalidraw--mobile) .nm-open b{display:none}
+body:has(.excalidraw--mobile) .nm-notebook .nm-strip .nm-mode-switch{gap:2px;margin:0}
+body:has(.excalidraw--mobile) .nm-notebook .nm-strip .nm-open{padding-inline:4px}
+body:has(.excalidraw--mobile) .nm-strip i{display:none}
+@media(min-width:640px){
+  body:has(.excalidraw--mobile) .nm-notebook{--left-reserve:96px;--right-reserve:12px}
+  .excalidraw--mobile .App-toolbar-content>div:has([data-testid=button-undo]){bottom:calc(14px + env(safe-area-inset-bottom))}
+}
+@media(max-width:520px){
+  body:has(.excalidraw--mobile) .nm-notebook{--hit:clamp(35px,9.4vw,41px);--left-reserve:6px;--right-reserve:6px}
+  .nm-notebook .nm-strip .nm-state{padding-inline:4px}
+  .nm-notebook .nm-strip .nm-state span{left:20px}
+  .nm-notebook .nm-strip .nm-ink{min-width:34px;padding-inline:3px;gap:1px}
+  .nm-sync-status[data-alert=true],.nm-tip{bottom:calc(122px + env(safe-area-inset-bottom));width:max-content}
+}
+@media(max-width:365px){
+  body:has(.excalidraw--mobile) .nm-notebook{--hit:35px}
+  .nm-catalog{padding-inline:6px}.nm-family small{flex-basis:32px}
+}
+@media(max-height:500px){.nm-tip{display:none}}
+body:has(.excalidraw--mobile):has(.excalidraw-wysiwyg,.nm-table-inline,.inline-rich-editor) .nm-notebook,
+body:has(.canvas-name-modal) .nm-notebook{display:none}
+
+/* Place open panels toward the canvas on every dock edge. Native menus
+   remain under Excalidraw's control for focus, color picking and file input. */
+.nm-notebook .nm-fly,
+body:has(.nm-notebook[data-file=true]) .excalidraw .main-menu-trigger~.dropdown-menu,
+body:has(.nm-notebook[data-panel=inspector]) .excalidraw:not(.excalidraw--mobile) .selected-shape-actions .App-menu__left{
+  position:fixed;left:var(--popup-left,10px);top:var(--popup-top,10px);
+  bottom:auto;right:auto;max-width:var(--popup-width,calc(100vw - 20px));
+  max-height:var(--popup-height,calc(100dvh - 20px));transform:none
+}
+@media(min-width:561px){
+  .excalidraw .nm-compact-cloud{display:none!important}
+}
+@media(max-width:560px){
+  .nm-notebook .nm-strip .nm-cloud-tools{display:none!important}
+  .nm-notebook .nm-strip .nm-file-button{position:relative}
+  .nm-file-button::after{content:"";position:absolute;top:7px;right:4px;width:7px;height:7px;border-radius:50%;background:var(--nm-muted);border:1.5px solid var(--nm-sheet)}
+  .nm-notebook[data-state=ok] .nm-file-button::after{background:#13a481}
+  .nm-notebook[data-state=pending] .nm-file-button::after{background:#827bea}
+  .nm-notebook:is([data-state=warn],[data-state=offline]) .nm-file-button::after{background:#e69929}
+  .nm-notebook .nm-strip button:not(.nm-dock-grip){min-height:40px}
+}
+@media(min-width:731px) and (max-width:930px){
+  .nm-notebook .nm-strip .nm-sync-button{display:none}
+}
+@media(min-width:931px) and (max-width:1200px){
+  .nm-notebook .nm-strip .nm-open b{max-width:72px}
+}
+body:has(.nm-notebook[data-dragging]) :is(.nm-quick,.nm-node-add){visibility:hidden}
+
+@media(max-width:420px){
+  .nm-notebook .nm-strip .nm-mode-switch{min-width:32px}
+  body:has(.excalidraw--mobile) .nm-notebook .nm-strip .nm-mode-switch{gap:0;padding-inline:1px}
+  .nm-notebook .nm-strip .nm-mode-switch svg:last-child{width:10px}
+}
+.nm-strip .nm-shortcuts[data-overflow]{scrollbar-width:thin;scrollbar-color:var(--nm-rule) transparent}
+.nm-strip .nm-shortcuts[data-overflow]::-webkit-scrollbar{display:block;height:2px}
+.nm-strip .nm-shortcuts[data-overflow]::-webkit-scrollbar-thumb{background-color:var(--nm-rule);border-radius:3px}
+body:has(.nm-notebook:is([data-dock-side=left],[data-dock-side=right])) .nm-quick{max-width:calc(100vw - 74px)}
+@media(max-width:350px){
+  body:has(.excalidraw--mobile) .nm-notebook:not([data-dock-side=left],[data-dock-side=right]) .nm-strip :is(.nm-mode-switch,.nm-ink){
+    min-width:30px;width:30px;padding-inline:0
+  }
+  .nm-strip :is(.nm-mode-switch,.nm-ink) svg:last-child{display:none}
+}
+
+.nm-catalog .nm-family button span{white-space:nowrap}
+.nm-catalog .nm-family button[data-catalog=mermaid]{grid-column:span 2}
+.nm-catalog.nm-fly .nm-settings button[aria-label]{white-space:nowrap;padding-inline:2px}
+@media(max-width:340px){
+  .nm-catalog.nm-fly .nm-settings button[aria-label]{font-size:11px}
+  .nm-notebook:is([data-dock-side=left],[data-dock-side=right]) .nm-catalog.nm-fly .nm-family button[data-catalog]{font-size:11px;min-width:0}
+}

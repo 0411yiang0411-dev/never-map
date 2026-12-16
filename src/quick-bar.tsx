@@ -59,13 +59,24 @@ export function QuickBar({api}:{api:Editor}){
     const rect=(selector:string)=>document.querySelector<HTMLElement>(selector)?.getBoundingClientRect();
     const top=rect('.excalidraw .App-toolbar.Island');
     if(top?.width)room.top=Math.max(room.top,top.bottom+7);
-    for(const sel of ['.nm-notebook','.excalidraw .App-toolbar-content','.nm-sync-status[data-alert=true]']){
+    const dock=document.querySelector<HTMLElement>('.nm-notebook');
+    const obstacles=neighbours.current.slice();
+    if(dock){
+      const b=dock.getBoundingClientRect(),side=dock.dataset.dockSide;
+      if(side==='left')room.left=Math.max(room.left,b.right+6);
+      else if(side==='right')room.right=Math.min(room.right,b.left-6);
+      else if(side==='floating')obstacles.push([b.left-6,b.top-6,b.right+6,b.bottom+6]);
+      else if(b.width)room.bottom=Math.min(room.bottom,b.top-7);
+    }
+    for(const sel of ['.excalidraw .App-toolbar-content','.nm-sync-status[data-alert=true]']){
       const r=rect(sel);
       if(r?.width&&r.top>room.top)room.bottom=Math.min(room.bottom,r.top-7);
     }
     const inspector=rect('.excalidraw .selected-shape-actions .App-menu__left');
     if(inspector?.width)room.left=Math.max(room.left,inspector.right+8);
-    const pos=placeQuickBar(anchor.current,room,bar.offsetWidth,bar.offsetHeight,neighbours.current);
+    const maxWidth=Math.max(40,room.right-room.left)+'px';
+    if(bar.style.maxWidth!==maxWidth)bar.style.maxWidth=maxWidth;
+    const pos=placeQuickBar(anchor.current,room,bar.offsetWidth,bar.offsetHeight,obstacles);
     bar.hidden=false;
     if(!pos){bar.style.visibility='hidden';return;}
     bar.style.visibility='visible';
@@ -173,12 +184,13 @@ export function QuickBar({api}:{api:Editor}){
       }
     };
     window.addEventListener('resize',request);
+    window.addEventListener('nm-dock-positioned',request);
     window.addEventListener('keydown',escape,true);
     refresh();
     return()=>{
       window.removeEventListener('pointerdown',down,true);window.removeEventListener('pointermove',move,true);
       window.removeEventListener('pointerup',tapEnd,true);window.removeEventListener('pointercancel',cancel,true);
-      dead=true;cancelAnimationFrame(frame);remove();window.removeEventListener('resize',request);window.removeEventListener('keydown',escape,true);};
+      dead=true;cancelAnimationFrame(frame);remove();window.removeEventListener('nm-dock-positioned',request);window.removeEventListener('resize',request);window.removeEventListener('keydown',escape,true);};
   },[api]);
   useLayoutEffect(()=>{
     const root=document.documentElement;
