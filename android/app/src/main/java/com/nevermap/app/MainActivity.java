@@ -7,7 +7,11 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
 import android.graphics.Color;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
+import android.webkit.ServiceWorkerController;
 import android.net.http.SslError;
 import android.os.Bundle;
 import android.util.Base64;
@@ -69,8 +73,38 @@ public class MainActivity extends Activity {
     private AppUpdater updater;
     private static final Set<String> TRUSTED_ORIGINS=Collections.unmodifiableSet(new HashSet<>(Arrays.asList(AppPolicy.ORIGIN,AppPolicy.LEGACY_ORIGIN)));
     private final Handler entryHandler=new Handler(Looper.getMainLooper());
-    private boolean alternateTried;
-    private final Runnable entryTimeout=()->{if(web!=null&&!isFinishing()){if(!tryAlternate(web.getUrl()))showError("页面连接超时，请使用连接检测或切换入口");}};
+    private EditorAssets editorAssets;
+    private ConnectivityManager connectivity;
+    private boolean foreground, editorReady, committed, connectedCallback, rendererReclaimed, retriedRenderer;
+    private int navigation;
+    private String currentPage, lastEditor = AppPolicy.HOME;
+    private final Runnable entryTimeout = this::checkStart;
+    private final Runnable resumeSync = this::wakeEditor;
+    private final Runnable restoreRenderer = () -> {
+        if (rendererReclaimed && foreground && web == null && !isFinishing() && !retriedRenderer) {
+            retriedRenderer = true;
+            openEditor(true);
+        }
+    };
+    private final ConnectivityManager.NetworkCallback connection = new ConnectivityManager.NetworkCallback() {
+        private Network active;
+        private boolean validated;
+        @Override public void onAvailable(Network network) {
+            active = network;
+            validated = false;
+            // Some networks can reach the sync host without Android's validation service.
+            requestSync();
+        }
+        @Override public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
+            if (!network.equals(active)) return;
+            boolean now = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+            if (now && !validated) requestSync();
+            validated = now;
+        }
+        @Override public void onLost(Network network) {
+            if (network.equals(active)) { active = null; validated = false; }
+        }
+    };
 
     private static class Transfer {
         String id, name, mime;
@@ -97,16 +131,42 @@ public class MainActivity extends Activity {
         updater=new AppUpdater(this);
         try (InputStream stream = getAssets().open("native-download.js"); ByteArrayOutputStream bytes = new ByteArrayOutputStream()) { byte[] buffer = new byte[8192]; int count; while ((count=stream.read(buffer))!=-1) bytes.write(buffer,0,count); bridgeScript = new String(bytes.toByteArray(),StandardCharsets.UTF_8); }
         catch (Exception ignored) { bridgeScript = ""; }
+        editorAssets = new EditorAssets(getApplicationContext().getAssets());
+        ServiceWorkerController.getInstance().setServiceWorkerClient(editorAssets);
         createWebView();
-        if (state == null || web.restoreState(state) == null) web.loadUrl(startUrl(getIntent()));
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) nativeBar.setVisibility(View.GONE);
+        connectivity = getSystemService(ConnectivityManager.class);
+        if (connectivity != null) {
+            try {
+                connectivity.registerDefaultNetworkCallback(connection, entryHandler);
+                connectedCallback = true;
+            } catch (RuntimeException unavailable) {
+                // The JS online event and normal resume handling remain available.
+            }
+        }
+        if (state == null || web.restoreState(state) == null) {
+            String url = startUrl(getIntent());
+            boolean upgrade = getPreferences(MODE_PRIVATE).getInt("editorVersion", 0) != BuildConfig.VERSION_CODE;
+            boolean offline = false;
+            try { offline = connectivity != null && connectivity.getActiveNetwork() == null; }
+            catch (SecurityException ignored) {}
+            String embedded = AppPolicy.editorUrl(url, true);
+            web.loadUrl((upgrade || offline) && embedded != null ? embedded : url);
+        }
     }
 
     private int dp(int value) { return Math.round(value*getResources().getDisplayMetrics().density); }
-    private String startUrl(Intent intent) { String url = intent == null ? null : intent.getDataString(); return AppPolicy.isAppUrl(url) ? url : AppPolicy.HOME; }
+    private String startUrl(Intent intent) {
+        String url = intent == null ? null : intent.getDataString();
+        if (AppPolicy.isAppUrl(url)) return url;
+        return getPreferences(MODE_PRIVATE).getBoolean("legacyEntry", false)
+                ? AppPolicy.alternateUrl(AppPolicy.HOME) : AppPolicy.HOME;
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     private void createWebView() {
-        web = new WebView(this);
+        rendererReclaimed = false;
+        web = new CanvasWebView(this);
         web.setBackgroundColor(Color.WHITE);
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG);
         WebSettings settings = web.getSettings();
@@ -127,11 +187,22 @@ public class MainActivity extends Activity {
                 if (!isMainFrame || !AppPolicy.isAppUrl(sourceOrigin.toString()) || message.getType()!=WebMessageCompat.TYPE_STRING) return;
                 String body = message.getData();
                 if (body == null || body.length() > 120000) return;
-                files.execute(() -> receiveExport(body));
+                if (body.length() < 128 && body.contains("\"chromeReady\"")) {
+                    try {
+                        if ("chromeReady".equals(new JSONObject(body).optString("type"))) {
+                            if (view == web) markEditorReady(true);
+                            return;
+                        }
+                    } catch (org.json.JSONException ignored) { return; }
+                }
+                if (!files.isShutdown()) files.execute(() -> receiveExport(body));
             });
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(web,bridgeScript,TRUSTED_ORIGINS);
         }
         web.setWebViewClient(new WebViewClient() {
+            @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                return editorAssets.shouldInterceptRequest(request);
+            }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 if (!request.isForMainFrame()) return false;
                 String url = request.getUrl().toString();
@@ -139,19 +210,52 @@ public class MainActivity extends Activity {
                 if (AppPolicy.isExternalHttps(url)) openExternal(url);
                 return true;
             }
-            @Override public void onPageStarted(WebView view,String url,android.graphics.Bitmap icon) { mainLoadFailed=false;nativeBar.setVisibility(View.VISIBLE);errorPanel.setVisibility(View.GONE);progress.setVisibility(View.VISIBLE);entryHandler.removeCallbacks(entryTimeout);if(AppPolicy.isAppUrl(url))entryHandler.postDelayed(entryTimeout,15000); }
-            @Override public void onPageFinished(WebView view,String url) {
-                if(!url.equals(view.getUrl()))return;
-                if(!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))entryHandler.removeCallbacks(entryTimeout);
-                progress.setVisibility(View.GONE);CookieManager.getInstance().flush();
-                if (AppPolicy.isAppUrl(url) && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) view.evaluateJavascript(bridgeScript,null);
-                if (!mainLoadFailed) errorPanel.setVisibility(View.GONE);
+            @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
+                if (view != web) return;
+                navigation++;
+                currentPage = url;
+                if (AppPolicy.editorUrl(url, false) != null) lastEditor = url;
+                editorReady = committed = mainLoadFailed = false;
+                boolean canvas = AppPolicy.editorUrl(url, false) != null;
+                nativeBar.setVisibility(canvas && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+                        ? View.GONE : View.VISIBLE);
+                errorPanel.setVisibility(View.GONE);
+                progress.setVisibility(View.VISIBLE);
+                watchStart();
             }
-            @Override public void onReceivedError(WebView view,WebResourceRequest request,WebResourceError error) { if (request.isForMainFrame() && !tryAlternate(request.getUrl().toString())) showError("连接未完成（"+error.getErrorCode()+"）\n"+error.getDescription()); }
-            @Override public void onReceivedHttpError(WebView view,WebResourceRequest request,WebResourceResponse response) { if (request.isForMainFrame()) showError("网站返回 HTTP "+response.getStatusCode()); }
-            @Override public void onReceivedSslError(WebView view,SslErrorHandler handler,SslError error) { handler.cancel();showError("HTTPS 证书验证未通过，请检查设备时间。未绕过验证。"); }
+            @Override public void onPageCommitVisible(WebView view, String url) {
+                if (view == web && samePage(url)) { committed = true; watchStart(); }
+            }
+            @Override public void onPageFinished(WebView view, String url) {
+                if (view != web || !samePage(url) || mainLoadFailed) return;
+                progress.setVisibility(View.GONE);
+                if (AppPolicy.isAppUrl(url) && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))
+                    view.evaluateJavascript(bridgeScript, null);
+            }
+            @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                if (view == web && request.isForMainFrame() && samePage(request.getUrl().toString()))
+                    recover("页面连接未完成（" + error.getErrorCode() + "）");
+            }
+            @Override public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
+                if (view == web && request.isForMainFrame() && samePage(request.getUrl().toString()))
+                    recover("网站返回 HTTP " + response.getStatusCode());
+            }
+            @Override public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
+                handler.cancel();
+                if (view == web && samePage(error.getUrl())) recover("HTTPS 证书验证未通过，请检查设备时间。");
+            }
             @Override public boolean onRenderProcessGone(WebView view,android.webkit.RenderProcessGoneDetail detail) {
-                content.removeView(view);view.destroy();web=null;showError("网页进程已退出，点击重新连接恢复。已保存的本机数据仍保留。");return true;
+                // Do not query a dead WebView or let an OS reclaim during sleep strand the next launch.
+                content.removeView(view);
+                view.destroy();
+                if (view != web) return true;
+                web = null;
+                editorReady = false;
+                navigation++;
+                rendererReclaimed = !detail.didCrash();
+                showError("网页进程已退出，可打开内置画布恢复已保存的本机数据。");
+                if (rendererReclaimed && foreground) entryHandler.post(restoreRenderer);
+                return true;
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
@@ -176,15 +280,67 @@ public class MainActivity extends Activity {
         if (errorPanel != null) content.removeView(errorPanel);
         errorPanel = new LinearLayout(this);errorPanel.setOrientation(LinearLayout.VERTICAL);errorPanel.setPadding(dp(24),dp(24),dp(24),dp(24));errorPanel.setGravity(Gravity.CENTER);errorPanel.setBackgroundColor(Color.rgb(250,249,253));
         errorText=new TextView(this);errorText.setTextSize(16);errorPanel.addView(errorText);
-        Button retry=new Button(this);retry.setText("重新连接");retry.setOnClickListener(v->reload());errorPanel.addView(retry);
+        Button local = new Button(this); local.setText("打开内置画布"); local.setOnClickListener(v -> openEditor(true)); errorPanel.addView(local);
+        Button retry = new Button(this); retry.setText("重新加载网页版"); retry.setOnClickListener(v -> openEditor(false)); errorPanel.addView(retry);
         Button diagnostics=new Button(this);diagnostics.setText("连接检测");diagnostics.setOnClickListener(v->{if(web==null)createWebView();web.loadUrl(AppPolicy.ORIGIN+"/connection-check.html");});errorPanel.addView(diagnostics);
         errorPanel.setVisibility(View.GONE);content.addView(errorPanel,new FrameLayout.LayoutParams(-1,-1));
     }
-    private boolean tryAlternate(String failedUrl) {
+    private boolean samePage(String url) {
+        // Network callbacks omit fragments. A share/canvas fragment must survive recovery.
+        return currentPage != null && url != null && currentPage.split("#", 2)[0].equals(url.split("#", 2)[0]);
+    }
+    private String liveEditor() {
+        String url = web == null ? null : web.getUrl();
+        return AppPolicy.editorUrl(url, false) != null ? url : lastEditor;
+    }
+    private void watchStart() {
         entryHandler.removeCallbacks(entryTimeout);
-        String next=AppPolicy.alternateUrl(failedUrl);
-        if(alternateTried||next==null||web==null)return false;
-        alternateTried=true;toast("正在切换备用入口，云端画布保持不变");web.loadUrl(next);return true;
+        if (!foreground || editorReady || mainLoadFailed || AppPolicy.editorUrl(currentPage, false) == null) return;
+        entryHandler.postDelayed(entryTimeout, AppPolicy.isBuiltin(currentPage) ? 20000 : committed ? 10000 : 3000);
+    }
+    private void checkStart() {
+        if (web == null || !foreground || editorReady || mainLoadFailed || isFinishing()) return;
+        if (!committed) { recover("页面加载超时"); return; }
+        int expected = navigation;
+        web.evaluateJavascript("Boolean(window.neverMapBootComplete)", result -> {
+            if (navigation != expected || editorReady || !foreground || web == null) return;
+            if ("true".equals(result)) markEditorReady(false);
+            else recover("画布未能完成加载");
+        });
+    }
+    private void markEditorReady(boolean hasMenu) {
+        if (mainLoadFailed || web == null || !samePage(web.getUrl()) || AppPolicy.editorUrl(currentPage, false) == null) return;
+        editorReady = true;
+        entryHandler.removeCallbacks(entryTimeout);
+        progress.setVisibility(View.GONE);
+        nativeBar.setVisibility(hasMenu ? View.GONE : View.VISIBLE);
+        getPreferences(MODE_PRIVATE).edit().putInt("editorVersion", BuildConfig.VERSION_CODE).apply();
+    }
+    private void recover(String reason) {
+        if (editorReady || mainLoadFailed || web == null) return;
+        entryHandler.removeCallbacks(entryTimeout);
+        String url = web.getUrl();
+        if (samePage(url) && url.contains("#")) currentPage = url;
+        String local = AppPolicy.editorUrl(currentPage, true);
+        if (local == null || AppPolicy.isBuiltin(currentPage)) { showError(reason); return; }
+        // Invalidate late errors from the previous request before WebView starts the new one.
+        navigation++;
+        currentPage = local;
+        web.loadUrl(local);
+    }
+    private void openEditor(boolean builtin) {
+        String url = AppPolicy.editorUrl(liveEditor(), builtin);
+        if (web == null) createWebView();
+        web.loadUrl(url);
+    }
+    private void requestSync() {
+        if (!foreground || !editorReady) return;
+        entryHandler.removeCallbacks(resumeSync);
+        entryHandler.postDelayed(resumeSync, 400);
+    }
+    private void wakeEditor() {
+        if (foreground && web != null && AppPolicy.editorUrl(web.getUrl(), false) != null)
+            web.evaluateJavascript("window.dispatchEvent(new Event('never-map-resume'));", null);
     }
     private void showError(String message) {
         entryHandler.removeCallbacks(entryTimeout);
@@ -192,16 +348,25 @@ public class MainActivity extends Activity {
         android.content.pm.PackageInfo provider=WebView.getCurrentWebViewPackage();
         errorText.setText(message+"\n\n页面连接未完成，本机画布缓存没有被清除。\nWebView："+(provider==null?"未知":provider.versionName));errorPanel.setVisibility(View.VISIBLE);
     }
-    private void reload() { alternateTried=false;if(web==null){createWebView();web.loadUrl(AppPolicy.HOME);}else web.reload(); }
     private void showMenu(View anchor) {
-        PopupMenu menu=new PopupMenu(this,anchor);String[] names={"刷新网页","连接检测","在浏览器打开","GitHub 源码","检查更新","切换访问入口 / 原入口缓存","关于应用"};for(int i=0;i<names.length;i++)menu.getMenu().add(0,i,i,names[i]);
+        PopupMenu menu=new PopupMenu(this,anchor);String[] names={"加载网页版","连接检测","在浏览器打开","GitHub 源码","检查更新","切换访问入口 / 原入口缓存","打开内置画布","关于应用"};for(int i=0;i<names.length;i++)menu.getMenu().add(0,i,i,names[i]);
         menu.setOnMenuItemClickListener(item->{switch(item.getItemId()){
-            case 0:reload();break;
+            case 0:openEditor(false);break;
             case 1:if(web==null)createWebView();web.loadUrl(AppPolicy.ORIGIN+"/connection-check.html");break;
-            case 2:openExternal(web!=null&&AppPolicy.isAppUrl(web.getUrl())?web.getUrl():AppPolicy.HOME);break;
+            case 2:openExternal(AppPolicy.editorUrl(liveEditor(), false));break;
             case 3:openExternal(AppPolicy.REPOSITORY);break;
             case 4:updater.check(true);break;
-            case 5:if(web!=null){String alternate=AppPolicy.alternateUrl(web.getUrl());if(alternate!=null){alternateTried=false;web.loadUrl(alternate);}}break;
+            case 5:
+                String other = AppPolicy.alternateUrl(liveEditor());
+                if (other != null) new AlertDialog.Builder(this).setTitle("切换访问入口？")
+                        .setMessage("两处入口共用云端，各自保存本机草稿。切换前请先保存或导出修改。")
+                        .setNegativeButton("取消", null).setPositiveButton("切换", (dialog, which) -> {
+                            getPreferences(MODE_PRIVATE).edit().putBoolean("legacyEntry", other.startsWith(AppPolicy.LEGACY_ORIGIN)).apply();
+                            if (web == null) createWebView();
+                            web.loadUrl(AppPolicy.editorUrl(other, true));
+                        }).show();
+                break;
+            case 6:openEditor(true);break;
             default:new AlertDialog.Builder(this).setTitle("never-map "+BuildConfig.VERSION_NAME).setMessage("现有个人画布的独立 Android 入口。\n触控笔和手势以网页工具为准；导出通过系统文件选择器保存。\n不包含密码，首次使用请登录原有个人账户。\n共享同一云端数据；本机缓存与系统浏览器独立。").setPositiveButton("确定",null).show();
         }return true;});menu.show();
     }
@@ -211,7 +376,6 @@ public class MainActivity extends Activity {
     private void receiveExport(String body) {
         try {
             JSONObject message=new JSONObject(body);String type=message.optString("type"),id=message.optString("id");
-            if(type.equals("chromeReady")){runOnUiThread(()->{entryHandler.removeCallbacks(entryTimeout);if(!mainLoadFailed)nativeBar.setVisibility(View.GONE);});return;}
             if(type.equals("appMenu")){runOnUiThread(()->showMenu(web!=null?web:content));return;}
             if(type.equals("clipboard")){String text=message.optString("text");if(text.length()<=200000)runOnUiThread(()->{ClipboardManager clipboard=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);clipboard.setPrimaryClip(ClipData.newPlainText("never-map",text));});return;}
             if(type.equals("notice")){toast(message.optString("text","导出失败"));return;}
@@ -237,10 +401,42 @@ public class MainActivity extends Activity {
         if(request==OPEN_FILE){if(fileCallback==null)return;Uri[] selected=null;if(result==RESULT_OK&&data!=null){if(data.getClipData()!=null){selected=new Uri[data.getClipData().getItemCount()];for(int i=0;i<selected.length;i++)selected[i]=data.getClipData().getItemAt(i).getUri();}else if(data.getData()!=null)selected=new Uri[]{data.getData()};}fileCallback.onReceiveValue(selected);fileCallback=null;}
         if(request==SAVE_FILE){final Uri destination=result==RESULT_OK&&data!=null?data.getData():null;final File source=pendingExport;pendingExport=null;if(source==null)return;files.execute(()->{try{if(destination!=null){try(InputStream input=new FileInputStream(source);OutputStream output=getContentResolver().openOutputStream(destination)){if(output==null)throw new IllegalStateException();byte[] buffer=new byte[65536];int count;while((count=input.read(buffer))!=-1)output.write(buffer,0,count);}toast("文件已保存");}}catch(Exception ignored){toast("文件未能保存，原画布仍保留");}finally{source.delete();}});}
     }
-    @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent);setIntent(intent);String url=intent.getDataString();if(AppPolicy.isAppUrl(url)){alternateTried=false;if(web==null)createWebView();web.loadUrl(url);} }
+    @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent);setIntent(intent);String url=intent.getDataString();if(AppPolicy.isAppUrl(url)){if(web==null)createWebView();web.loadUrl(url);} }
     @Override public void onBackPressed() { if(web!=null&&web.canGoBack())web.goBack();else moveTaskToBack(true); }
     @Override protected void onSaveInstanceState(Bundle state) { if(web!=null)web.saveState(state);super.onSaveInstanceState(state); }
-    @Override protected void onPause() { if(web!=null){if(AppPolicy.isAppUrl(web.getUrl()))web.evaluateJavascript("window.dispatchEvent(new Event('never-map-pause'));",null);web.onPause();}CookieManager.getInstance().flush();super.onPause(); }
-    @Override protected void onResume() { super.onResume();if(web!=null){web.onResume();if(AppPolicy.isAppUrl(web.getUrl()))web.evaluateJavascript("window.dispatchEvent(new Event('never-map-resume'));",null);}if(updater!=null)updater.onResume(); }
-    @Override protected void onDestroy() { entryHandler.removeCallbacksAndMessages(null); if(updater!=null)updater.close();if(fileCallback!=null)fileCallback.onReceiveValue(null);if(web!=null){content.removeView(web);web.destroy();}files.execute(()->{cancelTransfer();discardPending();});files.shutdown();super.onDestroy(); }
+    @Override protected void onPause() {
+        foreground = false;
+        entryHandler.removeCallbacks(entryTimeout);
+        entryHandler.removeCallbacks(resumeSync);
+        if (web != null) {
+            if (AppPolicy.editorUrl(web.getUrl(), false) != null) {
+                lastEditor = web.getUrl();
+                web.evaluateJavascript("window.dispatchEvent(new Event('never-map-pause'));", null);
+            }
+            web.onPause();
+        }
+        super.onPause();
+    }
+    @Override protected void onResume() {
+        super.onResume();
+        foreground = true;
+        retriedRenderer = false;
+        if (web != null) {
+            web.onResume();
+            wakeEditor();
+            watchStart();
+        }
+        if (rendererReclaimed) entryHandler.post(restoreRenderer);
+        if (updater != null) updater.onResume();
+    }
+    @Override protected void onDestroy() {
+        if (connectedCallback) connectivity.unregisterNetworkCallback(connection);
+        entryHandler.removeCallbacksAndMessages(null);
+        if (updater != null) updater.close();
+        if (fileCallback != null) fileCallback.onReceiveValue(null);
+        if (web != null) { content.removeView(web); web.destroy(); web = null; }
+        files.execute(() -> { cancelTransfer(); discardPending(); });
+        files.shutdown();
+        super.onDestroy();
+    }
 }

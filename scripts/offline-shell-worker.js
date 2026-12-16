@@ -32,10 +32,29 @@ self.addEventListener('fetch',event=>{
     event.respondWith((async()=>{let cached;try{cached=await(await caches.open(CACHE)).match('/index.html');}catch{}return cached?navigationSafe(cached):fetch(request);})());return;
   }
   if(staticURL(url))event.respondWith((async()=>{
-    const cache=await caches.open(CACHE),cached=await cache.match(request) || await caches.match(request);
+    // Android may reclaim CacheStorage or deny writes under disk pressure.
+    // A healthy script from the network / APK must still reach the editor.
+    let cache,cached;
+    try {
+      cache=await caches.open(CACHE);
+      // The prefetch omits Origin, ES modules send it. Hosts may set Vary:
+      // Origin even on public, content-hashed assets. Only ignore it for
+      // same-origin, queryless static files inside our own shell caches.
+      const options={ignoreVary:true};
+      cached=await cache.match(request,options);
+      if(!cached){
+        for(const key of await caches.keys()){
+          if(!key.startsWith(PREFIX)||key===CACHE)continue;
+          cached=await (await caches.open(key)).match(request,options);
+          if(cached)break;
+        }
+      }
+    } catch {}
     if(cached)return cached;
     const response=await fetch(request);
-    if(response.ok && response.type!=='opaque' && !(response.headers.get('Content-Type') || '').includes('text/html'))await cache.put(request,response.clone());
+    if(cache && response.ok && response.type!=='opaque' && !(response.headers.get('Content-Type') || '').includes('text/html')){
+      try{await cache.put(request,response.clone());}catch{}
+    }
     return response;
   })());
 });

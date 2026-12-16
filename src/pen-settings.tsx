@@ -1,18 +1,81 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import type {ExcalidrawImperativeAPI} from '@excalidraw/excalidraw/types';
+import {activePreset,penPresets,pressureGeometry} from './pen-pressure.mjs';
 import './pen-settings.css';
 
-export function PenSettings({api,settings,onChange}:{api:ExcalidrawImperativeAPI|null;settings:any;onChange:(value:any)=>void}){
-  const [target,setTarget]=useState<Element|null>(null),[active,setActive]=useState(false);
-  useEffect(()=>{if(!api)return;let tool='';const find=()=>{tool=api.getAppState().activeTool.type;setActive(tool==='freedraw');setTarget(previous=>{const next=document.querySelector('.excalidraw .selected-shape-actions .panelColumn');return next===previous?previous:next;});};find();const unsubscribe=api.onChange((_elements,app)=>{if(app.activeTool.type!==tool)find();}),observer=new MutationObserver(find);observer.observe(document.body,{childList:true,subtree:true});return()=>{unsubscribe();observer.disconnect();};},[api]);
-  if(!api||!active||!target)return null;
-  const change=(patch:any)=>onChange({...settings,...patch});
-  return createPortal(<section className={`nm-pen-settings ${api.getAppState().theme==='dark'?'dark':''}`} aria-label="触控笔压感设置"><h3>触控笔</h3>
-    <label><span>启用压感</span><input type="checkbox" checked={settings.enabled} onChange={e=>change({enabled:e.target.checked})}/></label>
-    <label htmlFor="nm-pen-width">笔画粗细 <output>{settings.width} px</output></label><input id="nm-pen-width" aria-label="笔画粗细" type="range" min="0.5" max="24" step="0.5" value={settings.width} onChange={e=>change({width:Number(e.target.value)})}/>
-    <label htmlFor="nm-pen-sensitivity">压感灵敏度 <output>{settings.sensitivity.toFixed(2)}</output></label><input id="nm-pen-sensitivity" aria-label="压感灵敏度" type="range" min="0.25" max="3" step="0.05" disabled={!settings.enabled} value={settings.sensitivity} onChange={e=>change({sensitivity:Number(e.target.value)})}/>
-    <label htmlFor="nm-pen-minimum">最细比例 <output>{Math.round(settings.minimum*100)}%</output></label><input id="nm-pen-minimum" aria-label="最细比例" type="range" min="0.05" max="1" step="0.05" disabled={!settings.enabled} value={settings.minimum} onChange={e=>change({minimum:Number(e.target.value)})}/>
-    <small>粗细为最大线宽；灵敏度越高，轻压越容易写粗。关闭压感使用固定线宽。设置用于下一笔，不改变已有笔画。</small>
-  </section>,target);
+type Settings={enabled:boolean;finger:boolean;width:number;sensitivity:number;minimum:number};
+const sample=Array.from({length:33},(_,i)=>[i*2,Math.sin(i*Math.PI/16)*-5]);
+const pressures=sample.map((_,i)=>.05+.92*Math.sin(i*Math.PI/32)**2);
+
+export function PenSettings({api,settings,onChange}:{api:ExcalidrawImperativeAPI|null;settings:Settings;onChange:(value:Settings)=>void}){
+  const [target,setTarget]=useState<Element|null>(null);
+  const [active,setActive]=useState(false),[dark,setDark]=useState(false),[open,setOpen]=useState(false);
+  const popover=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    if(!api)return;
+    let current=false,theme='',panel:Element|null=null;
+    const findPanel=()=>{
+      const next=current?document.querySelector('.excalidraw .selected-shape-actions .panelColumn'):null;
+      if(panel!==next){panel=next;setTarget(next);setOpen(false);}
+    };
+    const update=()=>{
+      const app=api.getAppState(),writing=app.activeTool.type==='freedraw';
+      if(theme!==app.theme){theme=app.theme;setDark(theme==='dark');}
+      if(writing!==current){
+        current=writing;
+        setActive(current);
+        setOpen(false);
+        findPanel();
+      }
+    };
+    update();
+    const unsubscribe=api.onChange(update),observer=new MutationObserver(()=>{
+      if(current&&!panel?.isConnected)findPanel();
+    });
+    const root=document.querySelector('.excalidraw');
+    if(root)observer.observe(root,{childList:true,subtree:true});
+    return()=>{unsubscribe();observer.disconnect();};
+  },[api]);
+  useEffect(()=>{
+    if(!open)return;
+    const dismiss=(event:PointerEvent)=>{if(!popover.current?.contains(event.target as Node))setOpen(false);};
+    const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.stopPropagation();setOpen(false);}};
+    window.addEventListener('pointerdown',dismiss,true);
+    document.addEventListener('keydown',escape,true);
+    return()=>{window.removeEventListener('pointerdown',dismiss,true);document.removeEventListener('keydown',escape,true);};
+  },[open]);
+  if(!api||!active)return null;
+  const change=(patch:Partial<Settings>)=>onChange({...settings,...patch});
+  const preset=activePreset(settings),theme=dark?' dark':'';
+  const controls=<section className={'nm-pen-settings'+theme} aria-label="触控笔压感设置" id="nm-pen-controls">
+    <div className="nm-pen-heading">
+      <strong>触控笔与手指</strong>
+      <svg viewBox="-14 -18 92 36" width="82" height="36" aria-hidden="true">
+        <path fill="currentColor" d={pressureGeometry(sample,pressures,settings).path}/>
+      </svg>
+    </div>
+    <div className="nm-pen-presets" role="group" aria-label="笔型预设">
+      {penPresets.map(item=><button key={item.label} type="button" aria-pressed={preset===item} onClick={()=>change(item.settings)}>{item.label}</button>)}
+    </div>
+    <label htmlFor="nm-pen-width">笔画粗细 <output>{settings.width} px</output></label>
+    <input id="nm-pen-width" aria-label="笔画粗细" type="range" min="0.5" max="24" step="0.5" value={settings.width} onChange={e=>change({width:Number(e.target.value)})}/>
+    <label className="nm-pen-toggle">手指书写<input type="checkbox" checked={settings.finger} onChange={e=>change({finger:e.target.checked})}/></label>
+    <small>{settings.finger?'单指写字，双指移动或缩放':'单指移动，双指缩放'}</small>
+    <label className="nm-pen-toggle">启用压感<input type="checkbox" checked={settings.enabled} onChange={e=>change({enabled:e.target.checked})}/></label>
+    {settings.enabled&&<>
+      <label htmlFor="nm-pen-sensitivity">压感灵敏度 <output>{settings.sensitivity.toFixed(2)}</output></label>
+      <input id="nm-pen-sensitivity" aria-label="压感灵敏度" type="range" min="0.25" max="3" step="0.05" value={settings.sensitivity} onChange={e=>change({sensitivity:Number(e.target.value)})}/>
+      <label htmlFor="nm-pen-minimum">最细比例 <output>{Math.round(settings.minimum*100)}%</output></label>
+      <input id="nm-pen-minimum" aria-label="最细比例" type="range" min="0.05" max="1" step="0.05" value={settings.minimum} onChange={e=>change({minimum:Number(e.target.value)})}/>
+    </>}
+  </section>;
+  if(target)return createPortal(controls,target);
+  return <div className={'nm-pen-popover'+theme} ref={popover}>
+    <button className="nm-pen-trigger" type="button" aria-label="手写笔设置" aria-expanded={open} aria-controls={open?'nm-pen-controls':undefined} onClick={()=>setOpen(!open)}>
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg>
+      {preset?.label||'手写笔'} · {settings.width} px
+    </button>
+    {open&&controls}
+  </div>;
 }

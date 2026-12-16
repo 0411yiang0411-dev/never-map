@@ -21,6 +21,38 @@ public class AppPolicyTest {
         assertNull(AppPolicy.alternateUrl("https://evil.example/?app=android"));
         assertNull(AppPolicy.alternateUrl(AppPolicy.ORIGIN+":444/"));
     }
+    @Test public void builtinRecoveryKeepsCurrentOriginQueryAndShareFragment() {
+        for (String origin : new String[]{AppPolicy.ORIGIN, AppPolicy.LEGACY_ORIGIN}) {
+            String suffix = "?app=android&v=a%2Fb#share=token%2Bfixture&canvas=work%20notes";
+            String remote = origin + "/" + suffix;
+            String local = AppPolicy.editorUrl(remote, true);
+            assertEquals(origin + "/__never_map__/editor.html" + suffix, local);
+            assertTrue(AppPolicy.isBuiltin(local));
+            assertEquals(local, AppPolicy.editorUrl(local, true));
+            assertEquals(remote, AppPolicy.editorUrl(local, false));
+            assertEquals(local, AppPolicy.editorUrl(origin + "/index.html" + suffix, true));
+            assertEquals("index.html", AppPolicy.editorAsset("GET", local, true));
+            assertNull(AppPolicy.editorAsset("GET", local, false));
+            assertNull(AppPolicy.editorAsset("GET", remote, true));
+        }
+        assertNull(AppPolicy.editorUrl("https://example.com/", true));
+        assertNull(AppPolicy.editorUrl(AppPolicy.ORIGIN + "/api/status", true));
+        assertNull(AppPolicy.editorUrl(AppPolicy.ORIGIN + "/connection-check.html", true));
+    }
+    @Test public void onlyKnownStaticTypesMayBeReadFromTheSignedPackage() {
+        String asset = "/assets/index-Abc_8-34.js";
+        String font = "/fonts/Assistant/Assistant-Bold.woff2";
+        assertEquals(asset.substring(1), AppPolicy.editorAsset("GET", AppPolicy.ORIGIN+asset, false));
+        assertEquals(font.substring(1), AppPolicy.editorAsset("GET", AppPolicy.LEGACY_ORIGIN+font, false));
+        assertNull(AppPolicy.editorAsset("GET", "https://example.org"+asset, false));
+        assertNull(AppPolicy.editorAsset("POST", AppPolicy.ORIGIN+asset, false));
+        assertNull(AppPolicy.editorAsset("GET", AppPolicy.ORIGIN+asset, true));
+        for (String path : new String[]{"/api/images/abc", "/api/canvases", "/index.html", "/offline-shell.js",
+                "/native-download.js", "/assets/../hidden.js", "/assets/%2e%2e%2fhidden.js",
+                "/assets/config.json", "/assets/index.js.map", "/fonts/../outside.woff2", asset+"?a=1"}) {
+            assertNull(path, AppPolicy.editorAsset("GET", AppPolicy.ORIGIN + path, false));
+        }
+    }
     @Test public void stripsExportPathsAndControlCharacters() {
         assertEquals("drawing.excalidraw", AppPolicy.fileName("../../drawing.excalidraw"));
         assertEquals("drawing.png", AppPolicy.fileName("C:\\fakepath\\drawing.png"));

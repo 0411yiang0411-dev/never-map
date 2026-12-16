@@ -10,12 +10,14 @@ import {DeviceInput} from './device-input-tools';
 import {HandwritingEraser} from './handwriting-eraser-tools';
 import {createSceneGate} from './scene-gate.mjs';
 import {retryPolicy,resumeDecision,initialCloudShouldWin} from './sync-policy.mjs';
+import {sceneBaseline,sceneSignature as signature,mergeIndependent,prepareUpload} from './sync-merge.mjs';
 import {storedAccess,rememberAccess,forgetAccess} from './session.mjs';
 import './workspace.css';
+import {Notebook} from './notebook';
 
 type Drawing={elements:any[];appState:any;files:BinaryFiles};
 type Canvas={id:string;name:string;revision:number};
-type Cache={drawing:Drawing;revision:number|null;pending:boolean;fileKeys:Record<string,string>;lastUploadSignature?:string;forceUpload?:boolean;view?:any};
+type Cache={drawing:Drawing;revision:number|null;pending:boolean;fileKeys:Record<string,string>;lastUploadSignature?:string;manualOverwrite?:boolean;reviewRequired?:boolean;base?:ReturnType<typeof sceneBaseline>;view?:any};
 type BoardHandle={flush:()=>Promise<boolean>;flushLocal:()=>Promise<void>;readCloud:()=>Promise<void>;overwrite:()=>Promise<void>;recover:()=>Promise<void>;recoverCloud:()=>Promise<void>;exportDrawing:()=>Promise<void>;exportPNG:()=>Promise<void>;fitContents:()=>void};
 const params=new URLSearchParams(location.hash.slice(1));
 const shareToken=params.get('share');
@@ -23,14 +25,19 @@ const nativeBridge=(window as Window & {NeverMapAndroid?:{postMessage:(message:s
 const androidApp=!!nativeBridge || new URLSearchParams(location.search).get('app')==='android';
 const firstId=params.get('canvas') || (shareToken?'main':localStorage.getItem('never-map-last-canvas') || 'main');
 const blank=():Drawing=>({elements:[],appState:{viewBackgroundColor:'#ffffff',theme:'light'},files:{}});
-const signature=(drawing:Drawing)=>drawing.elements.map(e=>`${e.id}:${e.version}:${e.isDeleted}:${e.fileId || ''}`).join('|')+drawing.appState.viewBackgroundColor+'|'+(drawing.appState.theme||'light');
+const POLL_MS=4000, AUTO_SAVE_MS=1800;
+function editingOverlay(){
+  return document.documentElement.dataset.nmInking==='true' || !!document.querySelector('.note-modal,.inline-rich-editor,.nm-table-editor,.nm-table-inline');
+}
 const json=(response:Response):Promise<any>=>response.json();
 async function request(path:string,options:RequestInit={},token=storedAccess()) {
   const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),20000);
   try {
     const response=await fetch(`/api/${path}`,{...options,signal:controller.signal,cache:'no-store',headers:{...options.headers,Authorization:`Bearer ${token}`}});
     if (!response.ok) {const body=await json(response).catch(()=>({}));const error=new Error(body.error || `云端请求失败（${response.status}）`) as Error&{status:number};error.status=response.status;throw error;}
-    return response;
+    if(response.status===204)return response;
+    // Keep the deadline through the body, including stalled WebView downloads.
+    return new Response(await response.blob(),{status:response.status,headers:response.headers});
   } finally {clearTimeout(timeout);}
 }
 function cachedCanvases():Canvas[]{try{return JSON.parse(localStorage.getItem('never-map-canvases') || '[]');}catch{return [];}}
@@ -120,14 +127,14 @@ export default function Workspace() {
   async function logout(){await board.current?.flushLocal();forgetAccess();connectedRef.current=false;setConnected(false);connectRetry.current=Infinity;setPassword('');setShareURL('');const hash=new URLSearchParams(location.hash.slice(1));hash.delete('share');history.replaceState(null,'',`${location.pathname}${location.search}${hash.size?'#'+hash:''}`);setMessage('已退出云端登录，本机画布仍保留');}
   async function switchCanvas(id:string) {
     if(id===canvasId || working) return;
-    if(document.querySelector('.note-modal,.inline-rich-editor,.nm-table-editor,.nm-table-inline,.nm-pen-preview')){setMessage('请先完成书写、文字或表格编辑');return;}
+    if(editingOverlay()){setMessage('请先完成书写、文字或表格编辑');return;}
     setWorking(true);
     try {if(!(await board.current?.flush()))return;setCanvasId(id);setMessage('正在切换画布…');}
     finally {setWorking(false);}
   }
   async function submitName() {
     if(working || !name.trim())return;
-    if(document.querySelector('.note-modal,.inline-rich-editor,.nm-table-editor,.nm-table-inline,.nm-pen-preview')){setMessage('请先完成书写、文字或表格编辑');return;}
+    if(editingOverlay()){setMessage('请先完成书写、文字或表格编辑');return;}
     setWorking(true);
     try {
       if(dialog==='new') {
@@ -139,22 +146,31 @@ export default function Workspace() {
     } catch(error){setMessage((error as Error).message);} finally {setWorking(false);}
   }
   return <main>
-    <button className="nm-sync-button" aria-label="同步：以本机内容覆盖云端" title={message+' · 点击以本机覆盖云端'} onClick={()=>void board.current?.overwrite()}><span aria-hidden="true">↻</span><span className="nm-sync-label">同步</span></button>
-    <div className="nm-sync-status" role="status" title={message}>{message}</div>
-    {panel && <aside><h2>个人云端画布</h2>{!connected&&<p>使用原来的访问密码连接，将自动读取已有云端画布。</p>}<p role="status">{message}</p><label>个人访问密码<input type="password" value={password} onChange={e=>setPassword(e.target.value)} autoComplete="off"/></label>
-      <button disabled={working} onClick={()=>void connect()}>连接并检查</button>
-      <button disabled={!connected || working} onClick={()=>void board.current?.readCloud()}>读取云端</button>
-      <button disabled={!connected || working} onClick={()=>void board.current?.overwrite()}>以本机版本覆盖云端</button>
-      <button disabled={working} onClick={()=>void board.current?.recover()}>恢复本机未同步备份</button><button disabled={working} onClick={()=>void board.current?.recoverCloud()}>恢复覆盖前云端版本</button>
+    {panel && <aside className="nm-cloud-panel" aria-label="云端与共享" onKeyDown={e=>{if(e.key==='Escape')setPanel(false);e.stopPropagation();}}>
+      <button className="nm-dismiss" aria-label="关闭" onClick={()=>setPanel(false)}>×</button>
+      <h2>{connected?'云端与共享':'连接个人画布'}</h2>
+      <p role="status">{message}</p>
+      {!connected&&<form onSubmit={e=>{e.preventDefault();void connect();}}>
+        <label>个人访问密码<input type="password" placeholder="输入密码读取已有画布" value={password} onChange={e=>setPassword(e.target.value)} autoComplete="off"/></label>
+        <button className="nm-primary" disabled={working||!password} type="submit">{working?'正在连接…':'连接并检查'}</button>
+        <button type="button" onClick={()=>setPanel(false)}>先在本机编辑</button>
+      </form>}
+      {connected&&<button className="nm-primary" disabled={working} onClick={()=>void connect()}>连接并检查</button>}
       {progress && <div className="connection-progress" role="status"><progress value={progress.value} max={100}/><p>{progress.label}</p></div>}
       {shareURL && <div className="share-link"><label>当前画布共享链接<input value={shareURL} readOnly onFocus={e=>e.currentTarget.select()}/></label><button onClick={async()=>{try{await navigator.clipboard.writeText(shareURL);setMessage('当前画布链接已复制');}catch{setMessage('请选中链接并手动复制');}}}>复制链接</button><small>链接持有人可编辑此工作区的画布。链接会直接打开当前选定画布。</small></div>}
-      <p>登录会保存在此设备。打开或返回应用、网络恢复时自动同步；离线修改保存在本机，联网后自动补传。两端未同步修改冲突时会保留备份。</p>
-      <button disabled={working} onClick={()=>void logout()}>退出云端登录</button>
+      <details open={/两端有未同步|不同版本|冲突/.test(message)||undefined}>
+        <summary>版本选择与恢复</summary>
+        <p>不同元素的修改会尝试自动合并。发生冲突时请先导出备份，再选择要保留的版本。</p>
+        <button disabled={!connected || working} onClick={()=>void board.current?.readCloud()}>读取云端</button>
+        <button disabled={!connected || working} onClick={()=>void board.current?.overwrite()}>以本机版本覆盖云端</button>
+        <button disabled={working} onClick={()=>void board.current?.recover()}>恢复本机未同步备份</button>
+        <button disabled={working} onClick={()=>void board.current?.recoverCloud()}>恢复覆盖前云端版本</button>
+      </details>
       {usage && <p>{usage.reason || '免费额度正常'} · 90% 提醒，99% 暂停。</p>}
-      <button onClick={()=>setPanel(false)}>关闭</button>
+      {connected&&<button disabled={working} onClick={()=>void logout()}>退出云端登录</button>}
     </aside>}
     {dialog && <div className="canvas-name-modal"><form onSubmit={e=>{e.preventDefault();void submitName();}}><h2>{dialog==='new'?'新建画布':'重命名画布'}</h2><label>画布名称<input autoFocus maxLength={80} value={name} onChange={e=>setName(e.target.value)}/></label><div><button disabled={working || !name.trim()} type="submit">保存</button><button type="button" disabled={working} onClick={()=>setDialog(null)}>取消</button></div></form></div>}
-    {ready && <Board key={canvasId} ref={board} id={canvasId} name={selected?.name || '我的画布'} connected={connected} authEpoch={authEpoch} onAuthLost={authLost} locked={working} menu={<MainMenu>
+    {ready && <Board key={canvasId} ref={board} id={canvasId} name={selected?.name || '我的画布'} connected={connected} authEpoch={authEpoch} onAuthLost={authLost} locked={working} notebook={{list:canvases,message,onSwitch:switchCanvas,onCloud:()=>setPanel(true),onSync:()=>void board.current?.overwrite(),onNew:()=>{setName('');setDialog('new');}}} menu={<MainMenu>
       <MainMenu.ItemCustom><label className="nm-canvas-picker">画布<select aria-label="画布列表" value={canvasId} disabled={!connected || working} onChange={e=>void switchCanvas(e.target.value)}>{canvases.length?canvases.map(c=><option key={c.id} value={c.id}>{c.name}</option>):<option value={canvasId}>我的画布（本地）</option>}</select></label></MainMenu.ItemCustom>
       <MainMenu.Item disabled={!connected||working} onSelect={()=>{setName('');setDialog('new');}}>新建画布</MainMenu.Item>
       <MainMenu.Item disabled={!connected||working} onSelect={()=>{setName(selected?.name||'我的画布');setDialog('rename');}}>重命名画布</MainMenu.Item>
@@ -170,7 +186,7 @@ export default function Workspace() {
   </main>;
 }
 
-const Board=forwardRef<BoardHandle,{id:string;name:string;connected:boolean;authEpoch:number;onAuthLost:()=>void;locked:boolean;menu:React.ReactNode;onStatus:(s:string)=>void}>(function Board({id,name,connected,authEpoch,onAuthLost,locked,menu,onStatus},ref){
+const Board=forwardRef<BoardHandle,{id:string;name:string;connected:boolean;authEpoch:number;onAuthLost:()=>void;locked:boolean;notebook:Omit<React.ComponentProps<typeof Notebook>,'align'|'api'|'id'|'name'|'connected'|'locked'>;menu:React.ReactNode;onStatus:(s:string)=>void}>(function Board({id,name,connected,authEpoch,onAuthLost,locked,notebook,menu,onStatus},ref){
   const [initial,setInitial]=useState<Drawing|null>(null);
   const [loading,setLoading]=useState(true);
   const [localReady,setLocalReady]=useState(false);
@@ -184,10 +200,10 @@ const Board=forwardRef<BoardHandle,{id:string;name:string;connected:boolean;auth
   const latest=useRef<Drawing>(blank());
   const revision=useRef<number|null>(null);
   const forceUpload=useRef(false),fitDone=useRef(false),savedView=useRef<any>(null);
+  const base=useRef<ReturnType<typeof sceneBaseline>>(null),cacheReady=useRef(false),reviewRequired=useRef(false);
   const pending=useRef(false),active=useRef(false),mounted=useRef(true),loadingRef=useRef(true);
   const fileKeys=useRef<Record<string,string>>({});
   const known=useRef(new Map<string,{key:string;dataURL:string}>());
-  const savedSignature=useRef('');
   const sceneGate=useRef(createSceneGate()),selectionKey=useRef('');
   const selectionDirty=useRef(false),selectionTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
   const timer=useRef<ReturnType<typeof setTimeout>|null>(null),localTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
@@ -196,14 +212,25 @@ const Board=forwardRef<BoardHandle,{id:string;name:string;connected:boolean;auth
   onlineSession.current=connected;
   const path=`canvases/${encodeURIComponent(id)}/scene`,slot=`canvas:${id}`;
   const status=(text:string)=>{if(mounted.current)onStatus(text);};
-  async function persist(){await writeCache(slot,{drawing:latest.current,revision:revision.current,pending:pending.current,fileKeys:fileKeys.current,lastUploadSignature:lastUpload.current,forceUpload:forceUpload.current,view:api.current?{scrollX:api.current.getAppState().scrollX,scrollY:api.current.getAppState().scrollY,zoom:api.current.getAppState().zoom}:savedView.current} satisfies Cache);}
+  function editing(){
+    const app=api.current?.getAppState();
+    return !!(editingOverlay()||app?.editingTextElement||app?.selectedElementsAreBeingDragged||app?.resizingElement||app?.newElement||app?.multiElement);
+  }
+  async function persist(){
+    // A pause during IndexedDB startup must not write the initial blank scene over the real canvas.
+    if(!cacheReady.current)return;
+    const state=api.current?.getAppState();
+    await writeCache(slot,{drawing:latest.current,revision:revision.current,pending:pending.current,fileKeys:fileKeys.current,
+      lastUploadSignature:lastUpload.current,manualOverwrite:forceUpload.current,base:base.current,reviewRequired:reviewRequired.current,
+      view:state?{scrollX:state.scrollX,scrollY:state.scrollY,zoom:state.zoom}:savedView.current} satisfies Cache);
+  }
   function failed(error:any){active.current=false;const policy=retryPolicy(error.status,failures.current++);blocked.current=policy.kind;retryAt.current=Date.now()+(policy.kind==='conflict'&&forceUpload.current?1000:policy.delay);if(policy.kind==='auth')onAuthLost();status(policy.kind==='conflict'?'两端有未同步修改，已保留本机备份；请在云端面板选择版本':`同步暂缓：${error.message || '网络连接未完成'}；本机已保留${Number.isFinite(policy.delay)?'，将自动重连':''}`);}
   function healthy(){active.current=true;blocked.current='';retryAt.current=0;failures.current=0;}
   function fitContents(){const live=api.current?.getSceneElements().filter(e=>!e.isDeleted);if(api.current&&live?.length){api.current.scrollToContent(live,{fitToContent:true,animate:false});fitDone.current=true;}else status('当前本机画布为空；请登录后读取云端');}
   function fitFirstContent(){if(!fitDone.current&&latest.current.elements.some(e=>!e.isDeleted))requestAnimationFrame(()=>{if(mounted.current)fitContents();});}
   useEffect(()=>{if(apiReady)fitFirstContent();},[apiReady]);
   function show(drawing:Drawing) {
-    latest.current=drawing;savedSignature.current=signature(drawing);
+    latest.current=drawing;
     sceneGate.current.reset(drawing.elements,drawing.appState.viewBackgroundColor+'|'+(drawing.appState.theme||'light'));
     if(api.current) {api.current.addFiles(Object.values(drawing.files));api.current.updateScene({elements:drawing.elements,appState:drawing.appState,captureUpdate:CaptureUpdateAction.NEVER});}
     else setInitial(drawing);
@@ -216,97 +243,164 @@ const Board=forwardRef<BoardHandle,{id:string;name:string;connected:boolean;auth
     const downloads=new Map<string,Promise<string>>();
     for(let offset=0;offset<entries.length;offset+=4)await Promise.all(entries.slice(offset,offset+4).map(async([fileId,entry])=>{
       const local=latest.current.files[fileId];
-      let dataURL=local && fileKeys.current[fileId]===entry.key ? local.dataURL : '';
+      let dataURL=local && known.current.get(fileId)?.key===entry.key && known.current.get(fileId)?.dataURL===local.dataURL ? local.dataURL : '';
       if(!dataURL){let download=downloads.get(entry.key);if(!download){download=(async()=>{const blob=await(await request(`files/${entry.key}`)).blob();return new Promise<string>((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result as string);r.onerror=reject;r.readAsDataURL(blob);});})();downloads.set(entry.key,download);}dataURL=await download;}
       const {key,...metadata}=entry;files[fileId]={...metadata,dataURL};keys[fileId]=key;
     }));
-    return {drawing:{...remote.scene,files},keys};
+    const {viewBackgroundColor,theme}=remote.scene.appState || {};
+    return {drawing:{elements:remote.scene.elements,appState:{viewBackgroundColor:viewBackgroundColor||'#ffffff',theme:theme||'light'},files},keys};
   }
-  async function applyRemote(remote:any,onlyIfClean=true) {
-    if(onlyIfClean && (pending.current || flight.current))return;
-    const baseline=signature(latest.current);
-    status(`正在读取云端画布 · ${remote.scene?.elements?.filter((e:any)=>!e.isDeleted).length||0} 个元素`);
-    const {drawing,keys}=await decode(remote);
-    if(!mounted.current)return;
-    if(onlyIfClean && (pending.current || flight.current || signature(latest.current)!==baseline))return;
+  function rememberFiles(drawing:Drawing,keys:Record<string,string>){
     fileKeys.current={...fileKeys.current,...keys};
     for(const [fileId,file] of Object.entries(drawing.files))known.current.set(fileId,{key:keys[fileId],dataURL:file.dataURL});
-    const wasLoading=loadingRef.current;loadingRef.current=true;
-    revision.current=remote.revision;pending.current=false;forceUpload.current=false;show(drawing);loadingRef.current=wasLoading;await persist();healthy();fitFirstContent();
-    status('已与云端同步 · 修改后约 5 秒自动保存');
   }
-  function queue(){if(!timer.current)timer.current=setTimeout(()=>{timer.current=null;void sync();},5000);}
-  function sync():Promise<boolean> {
+  async function applyRemote(remote:any,mode:'clean'|'initial'|'manual'|'merge'='clean') {
+    if(mode==='clean' && pending.current)return;
+    const start=latest.current,initialSignature=signature(start);
+    status(`正在读取云端画布 · ${remote.scene?.elements?.filter((e:any)=>!e.isDeleted).length||0} 个元素`);
+    const {drawing,keys}=await decode(remote);
+    // Downloads may take seconds. Never close an editor or throw away a stroke
+    // started after the GET, even when it has not yet fired onChange.
+    if(!mounted.current||!onlineSession.current||editing()||start!==latest.current||signature(start)!==initialSignature)return;
+    if(mode==='clean' && pending.current || mode==='merge' && forceUpload.current)return;
+    const resolved=mode==='merge'?mergeIndependent(base.current,start,drawing) as Drawing|null:drawing;
+    if(!resolved){
+      await writeCache(`recovery:${id}`,{drawing:latest.current,revision:revision.current,pending:true,fileKeys:fileKeys.current});
+      reviewRequired.current=true;
+      throw Object.assign(new Error('两端修改了同一内容'),{status:409});
+    }
+    rememberFiles(drawing,keys);
+    base.current=sceneBaseline(drawing);
+    const wasLoading=loadingRef.current;loadingRef.current=true;
+    revision.current=remote.revision;pending.current=mode==='merge' && signature(resolved)!==signature(drawing);
+    reviewRequired.current=false;forceUpload.current=false;lastUpload.current='';
+    try{show(resolved);}finally{loadingRef.current=wasLoading;}
+    await persist();healthy();fitFirstContent();
+    if(pending.current){status('已合并两端改动 · 正在上传');await sync();}
+    else status(mode==='initial'?'已恢复原云端画布 · 已定位内容':'已与云端同步');
+  }
+  function queue(delay=AUTO_SAVE_MS){
+    if(!timer.current)timer.current=setTimeout(()=>{
+      timer.current=null;
+      if(pending.current)void resumeCloud();
+    },delay);
+  }
+  async function sync():Promise<boolean> {
     if(flight.current)return flight.current;
-    if(!onlineSession.current || !active.current || !pending.current)return Promise.resolve(!pending.current || !onlineSession.current);
-    const snapshot=latest.current;
+    if(!onlineSession.current || !active.current || !pending.current || reviewRequired.current)return Promise.resolve(!pending.current || !onlineSession.current);
+    const snapshot=prepareUpload(latest.current,revision.current || 0);
     flight.current=(async()=>{
       try {
         status('正在上传当前画布…');
         const files:Record<string,any>={};
-        const used=new Set(snapshot.elements.filter(e=>e.type==='image'&&!e.isDeleted).map(e=>e.fileId));
-        for(const [fileId,file] of Object.entries(snapshot.files)) {
-          if(!used.has(fileId))continue;
-          const cached=known.current.get(fileId);let key=cached?.dataURL===file.dataURL?cached.key:'';
+        for(const [fileId,file] of snapshot.images) {
+          const cached=known.current.get(fileId);let key=cached&&cached.dataURL===file.dataURL?cached.key:'';
           if(!key){const data=await(await(await fetch(file.dataURL)).blob()).arrayBuffer();key=[...new Uint8Array(await crypto.subtle.digest('SHA-256',data))].map(x=>x.toString(16).padStart(2,'0')).join('');await request(`files/${key}`,{method:'PUT',headers:{'Content-Type':file.mimeType},body:data});known.current.set(fileId,{key,dataURL:file.dataURL});}
           fileKeys.current[fileId]=key;const {dataURL:_url,...metadata}=file;files[fileId]={...metadata,key};
         }
-        lastUpload.current=signature(snapshot);await persist();
-        const remote=await json(await request(path,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:revision.current || 0,scene:{elements:snapshot.elements,appState:snapshot.appState,files}})}));
-        revision.current=remote.revision;
-        if(signature(latest.current)===signature(snapshot)){pending.current=false;forceUpload.current=false;}
+        lastUpload.current=snapshot.signature;await persist();
+        if(!mounted.current||!onlineSession.current)return false;
+        const body=snapshot.body(files);
+        const remote=await json(await request(path,{method:'PUT',headers:{'Content-Type':'application/json'},body,
+          keepalive:document.visibilityState==='hidden'&&body.length<15000}));
+        revision.current=remote.revision;base.current=snapshot.base;lastUpload.current='';
+        pending.current=signature(latest.current)!==snapshot.signature;forceUpload.current=false;
         healthy();await persist();status(pending.current?'正在保存后续修改…':'已同步到云端');
         return true;
-      } catch(error){failed(error);await persist().catch(()=>{});return false;}
+      } catch(error){
+        if((error as any).status===409) {
+          // Another device won this CAS. Read and reconcile before another PUT.
+          active.current=false;retryAt.current=0;status('另一端刚有修改 · 正在核对');queue(400);
+        }else failed(error);
+        await persist().catch(()=>{});return false;
+      }
       finally {flight.current=null;if(pending.current && active.current && mounted.current)queue();}
     })();
     return flight.current;
   }
-  async function flush(){if(timer.current){clearTimeout(timer.current);timer.current=null;}await persist();if(flight.current)await flight.current;for(let i=0;i<3 && pending.current && active.current;i++)if(!(await sync()))return false;return !pending.current || !onlineSession.current;}
-  async function readCloud(force=false) {
-    if(flight.current)await flight.current;
-    if(pending.current && !force)return;
+  async function flush(){
+    if(timer.current){clearTimeout(timer.current);timer.current=null;}
+    await persist();
+    if(recoveryFlight.current)await recoveryFlight.current;
+    for(let i=0;i<3&&pending.current&&active.current;i++)await resumeCloud();
+    return !pending.current || !onlineSession.current;
+  }
+  async function manualRead(source:'cloud'|'recovery'|'cloud-before-overwrite'){
+    if(loadingRef.current||editing()){status('请先完成当前编辑，再切换版本');return;}
     loadingRef.current=true;setLoading(true);
-    try {if(pending.current)await writeCache(`recovery:${id}`,{drawing:latest.current,revision:revision.current,pending:true,fileKeys:fileKeys.current});await applyRemote(await json(await request(path)),false);}
-    catch(error){failed(error);}
+    try {
+      if(recoveryFlight.current)await recoveryFlight.current;
+      if(!mounted.current)return;
+      if(source==='cloud'){
+        if(pending.current)await writeCache(`recovery:${id}`,{drawing:latest.current,revision:revision.current,pending:true,fileKeys:fileKeys.current});
+        await applyRemote(await json(await request(path)),'manual');return;
+      }
+      const backup=await readCache(`${source}:${id}`);
+      if(!backup){status(source==='recovery'?'此画布没有本机恢复备份':'没有覆盖前的云端备份');return;}
+      const restored=source==='recovery'?{drawing:backup.drawing as Drawing,keys:backup.fileKeys||{}}:await decode(backup.remote);
+      if(!mounted.current)return;
+      await writeCache(`recovery:${id}`,{drawing:latest.current,revision:revision.current,pending:true,fileKeys:fileKeys.current});
+      if(source==='recovery'){fileKeys.current=restored.keys;known.current.clear();}
+      else rememberFiles(restored.drawing,restored.keys);
+      show(restored.drawing);
+      pending.current=true;reviewRequired.current=true;forceUpload.current=false;active.current=false;
+      blocked.current='conflict';retryAt.current=Infinity;await persist();
+      status('备份已在本机恢复 · 确认后点击同步上传');
+    }catch(error){if(source==='cloud')failed(error);else status((error as Error).message);}
     finally {loadingRef.current=false;if(mounted.current)setLoading(false);}
   }
   async function overwrite(){
     if(loadingRef.current||!api.current){status('正在读取本机画布，请稍后再同步');return;}
-    if(document.querySelector('.inline-rich-editor,.nm-table-inline,.nm-pen-preview') || api.current?.getAppState().editingTextElement){status('请先完成当前文字、表格或笔画编辑，再点击同步');return;}
-    forceUpload.current=true;pending.current=true;await persist();status('已排队上传本机内容 · 网络恢复后立即同步');
-    if(blocked.current==='network'||blocked.current==='conflict')retryAt.current=0;
+    if(editing()){status('请先完成当前文字、表格或笔画编辑，再点击同步');return;}
+    const desired=latest.current;
+    if(recoveryFlight.current)await recoveryFlight.current;
+    if(!mounted.current||loadingRef.current||desired!==latest.current||editing()){status('画布已发生变化，请确认后再点击同步');return;}
+    forceUpload.current=true;pending.current=true;reviewRequired.current=false;
+    try{await persist();}catch{status('本地保存失败，请立即导出备份');return;}
+    status('已排队上传本机内容 · 网络恢复后立即同步');
+    if(blocked.current==='network'||blocked.current==='conflict'||blocked.current==='content')retryAt.current=0;
     await resumeCloud();
   }
-  useImperativeHandle(ref,()=>({flush,flushLocal:persist,exportDrawing,exportPNG,fitContents,readCloud:()=>readCloud(true),overwrite,recoverCloud:async()=>{try{const backup=await readCache(`cloud-before-overwrite:${id}`);if(!backup){status('没有覆盖前的云端备份');return;}await persist();await writeCache(`recovery:${id}`,{drawing:latest.current,revision:revision.current,pending:true,fileKeys:fileKeys.current});const decoded=await decode(backup.remote);fileKeys.current={...fileKeys.current,...decoded.keys};show(decoded.drawing);pending.current=true;forceUpload.current=false;active.current=false;blocked.current='conflict';retryAt.current=Infinity;await persist();status('已在本机恢复覆盖前云端版本；确认后点击同步上传');}catch(error){status((error as Error).message);}},recover:async()=>{try{const cache=await readCache(`recovery:${id}`) as Cache|undefined;if(!cache){status('此画布没有本机恢复备份');return;}show(cache.drawing);revision.current=cache.revision;pending.current=true;active.current=false;blocked.current='conflict';retryAt.current=Infinity;await persist();status('本机备份已恢复；确认后可选择覆盖云端');}catch(error){status((error as Error).message);}}}));
-  function resumeCloud():Promise<void>{
+  useImperativeHandle(ref,()=>({flush,flushLocal:persist,exportDrawing,exportPNG,fitContents,
+    readCloud:()=>manualRead('cloud'),overwrite,recoverCloud:()=>manualRead('cloud-before-overwrite'),recover:()=>manualRead('recovery')}));
+  function resumeCloud(background=false):Promise<void>{
     if(recoveryFlight.current)return recoveryFlight.current;
-    if(!onlineSession.current || loadingRef.current || flight.current || Date.now()<retryAt.current || document.visibilityState==='hidden')return Promise.resolve();
-    if(!pending.current && (document.querySelector('.note-modal,.inline-rich-editor,.nm-table-editor,.nm-table-inline,.nm-pen-preview') || api.current?.getAppState().editingTextElement))return Promise.resolve();
+    if(!onlineSession.current||loadingRef.current||flight.current||Date.now()<retryAt.current||
+      document.visibilityState==='hidden'&&!background)return Promise.resolve();
+    if(reviewRequired.current){status('本机与云端有不同版本 · 请在云端面板选择');return Promise.resolve();}
+    if(editing()&&!background){
+      const app=api.current?.getAppState();
+      const canSave=active.current&&pending.current&&!forceUpload.current&&revision.current!==null
+        &&document.documentElement.dataset.nmInking!=='true'&&!app?.selectedElementsAreBeingDragged&&!app?.resizingElement&&!app?.newElement&&!app?.multiElement;
+      if(!canSave){if(pending.current)queue(450);return Promise.resolve();}
+    }
     recoveryFlight.current=(async()=>{
       try{
         if(blocked.current==='quota'){const quota=await json(await request('usage'));if(quota.paused)throw Object.assign(new Error(quota.reason),{status:429});}
-        const response=await request(forceUpload.current?path:revision.current===null?path:`${path}?after=${revision.current}`);
-        if(!mounted.current)return;
+        if(active.current&&pending.current&&!forceUpload.current&&revision.current!==null){await sync();return;}
+        const response=await request(forceUpload.current||revision.current===null?path:`${path}?after=${revision.current}`);
+        if(!mounted.current||!onlineSession.current)return;
         if(response.status===204){healthy();if(pending.current)await sync();else status('已与云端同步');return;}
         const remote=await json(response),remoteSignature=signature(remote.scene || blank());
         if(initialCloudShouldWin(revision.current,latest.current.elements,remote.scene?.elements||[])){
-          pending.current=false;forceUpload.current=false;await applyRemote(remote,true);if(!pending.current)status('已恢复原云端画布 · 已定位内容');return;
+          await applyRemote(remote,'initial');return;
         }
-        if(forceUpload.current && pending.current){
+        if(forceUpload.current&&pending.current){
           await writeCache(`cloud-before-overwrite:${id}`,{remote,savedAt:Date.now()});
-          revision.current=remote.revision;healthy();await sync();return;
+          // The explicit overwrite applies only to the backed-up version. If a
+          // newer edit wins the CAS or the response is lost, reconcile normally.
+          revision.current=remote.revision;base.current=sceneBaseline(remote.scene);
+          forceUpload.current=false;healthy();await persist();await sync();return;
         }
         const decision=resumeDecision({pending:pending.current,revision:revision.current,localSignature:signature(latest.current),lastUploadSignature:lastUpload.current},remote.revision,remoteSignature);
-        if(decision==='download')await applyRemote(remote,true);
+        if(decision==='download')await applyRemote(remote);
         else if(decision==='upload'){healthy();await sync();}
-        else if(decision==='acknowledged' || decision==='acknowledged-upload-again'){
-          revision.current=remote.revision;pending.current=decision!=='acknowledged';healthy();await persist();if(pending.current)await sync();else status('已与云端同步');
-        } else {
-          await writeCache(`recovery:${id}`,{drawing:latest.current,revision:revision.current,pending:true,fileKeys:fileKeys.current});
-          throw Object.assign(new Error('两端有未同步修改'),{status:409});
-        }
-      }catch(error){failed(error);}finally{recoveryFlight.current=null;}
+        else if(decision==='acknowledged'||decision==='acknowledged-upload-again'){
+          revision.current=remote.revision;base.current=sceneBaseline(remote.scene);lastUpload.current='';
+          pending.current=decision!=='acknowledged';healthy();await persist();if(pending.current)await sync();else status('已与云端同步');
+        }else await applyRemote(remote,'merge');
+      }catch(error){failed(error);if(reviewRequired.current)await persist().catch(()=>status('本机保存失败，请立即导出备份'));}
+      finally{recoveryFlight.current=null;}
     })();return recoveryFlight.current;
   }
   useEffect(()=>{
@@ -316,17 +410,37 @@ const Board=forwardRef<BoardHandle,{id:string;name:string;connected:boolean;auth
         let cache=await readCache(slot) as Cache|undefined;
         if(!cache && id==='main'){const legacy=await readCache(shareToken?'shared-current':'current');if(legacy)cache={drawing:legacy,revision:null,pending:true,fileKeys:{}};}
         if(!mounted.current)return;
-        if(cache){savedView.current=cache.view||null;fitDone.current=!!cache.view&&cache.drawing.elements.some(e=>!e.isDeleted);latest.current={...cache.drawing,appState:{...cache.drawing.appState,...(cache.view||{})}};revision.current=cache.revision;pending.current=cache.pending;fileKeys.current=cache.fileKeys || {};lastUpload.current=cache.lastUploadSignature || '';forceUpload.current=!!cache.forceUpload;
-          if(!cache.pending)for(const [fileId,file] of Object.entries(cache.drawing.files))if(fileKeys.current[fileId])known.current.set(fileId,{key:fileKeys.current[fileId],dataURL:file.dataURL});}
-        show(latest.current);status(cache?'已读取本机画布 · 正在核对云端':'正在准备画布…');
+        if(cache){
+          savedView.current=cache.view||null;fitDone.current=!!cache.view&&cache.drawing.elements.some(e=>!e.isDeleted);
+          latest.current={...cache.drawing,appState:{...cache.drawing.appState,...(cache.view||{})}};
+          revision.current=cache.revision;pending.current=cache.pending;fileKeys.current=cache.fileKeys || {};
+          lastUpload.current=cache.lastUploadSignature || '';
+          // Older caches set forceUpload for every offline edit. Only honor the
+          // newer, explicit manual action, and never infer an unknown revision.
+          forceUpload.current=!!cache.manualOverwrite;
+          reviewRequired.current=!!cache.reviewRequired;
+          base.current=cache.base || (cache.pending?null:sceneBaseline(cache.drawing));
+          if(!cache.pending)for(const [fileId,file] of Object.entries(cache.drawing.files))if(fileKeys.current[fileId])known.current.set(fileId,{key:fileKeys.current[fileId],dataURL:file.dataURL});
+        }else base.current=sceneBaseline(blank());
+        cacheReady.current=true;
+        show(latest.current);
+        status(reviewRequired.current?'本机与云端有不同版本，请在云端面板选择':!storedAccess()&&!shareToken?'本机编辑模式 · 登录后自动读取云端':cache?'已读取本机画布 · 正在核对云端':'正在准备画布…');
       }catch(error){show(latest.current);status('本机缓存读取失败，请保留设备数据并导出备份');}
       finally {loadingRef.current=false;if(mounted.current){setLoading(false);setLocalReady(true);}}
     })();
-    const poll=setInterval(()=>void resumeCloud(),5000);
-    const wake=()=>{if(blocked.current==='network'||(forceUpload.current&&blocked.current==='conflict'))retryAt.current=0;void resumeCloud();};
-    const background=()=>{if(document.visibilityState==='hidden')void persist().catch(()=>{});else wake();};
-    const save=()=>void persist().catch(()=>{});
-    const offline=()=>{if(pending.current)forceUpload.current=true;void persist().catch(()=>{});};window.addEventListener('offline',offline);
+    const poll=setInterval(()=>void resumeCloud(),POLL_MS);
+    const wake=()=>{if(blocked.current==='network')retryAt.current=0;void resumeCloud();};
+    const save=()=>{
+      if(!cacheReady.current)return;
+      void persist().catch(()=>status('本机保存失败，请立即导出备份'));
+      if(pending.current&&onlineSession.current&&navigator.onLine)void resumeCloud(true);
+    };
+    const background=()=>{if(document.visibilityState==='hidden')save();else wake();};
+    const offline=()=>{
+      active.current=false;if(!blocked.current)blocked.current='network';
+      if(cacheReady.current)void persist().catch(()=>status('本机保存失败，请立即导出备份'));
+      status(pending.current?'当前离线 · 修改将在联网后同步':'当前离线 · 可继续编辑');
+    };window.addEventListener('offline',offline);
     for(const event of ['online','focus','never-map-resume'])window.addEventListener(event,wake);
     for(const event of ['pagehide','never-map-pause'])window.addEventListener(event,save);
     document.addEventListener('visibilitychange',background);
@@ -351,7 +465,7 @@ const Board=forwardRef<BoardHandle,{id:string;name:string;connected:boolean;auth
     <HandwritingEraser api={apiReady}/>
     {toolHost&&createPortal(toolbar,toolHost)}
     <RichNotes api={apiReady} selection={selection} onStatus={status}/>
-    <div className="nm-align-menu"><AutoAlign api={apiReady} enabled={alignEnabled} onToggle={()=>setAlignEnabled(previous=>{const next=!previous;localStorage.setItem('never-map-auto-align',next?'on':'off');return next;})}/></div>
+    <Notebook {...notebook} api={apiReady} id={id} name={name} locked={locked} connected={connected} align={<AutoAlign api={apiReady} enabled={alignEnabled} onToggle={()=>setAlignEnabled(previous=>{const next=!previous;localStorage.setItem('never-map-auto-align',next?'on':'off');return next;})}/>}/>
     <section className="canvas" data-loading={loading || locked}>{initial && <Excalidraw initialData={{...initial,appState:{...initial.appState,objectsSnapModeEnabled:alignEnabled}}} langCode="zh-CN" objectsSnapModeEnabled={alignEnabled} gridModeEnabled={alignEnabled?false:undefined} onPaste={(data,event)=>handleTablePaste(api.current,event,data.text || '',status)} excalidrawAPI={value=>{api.current=value;setApiReady(value);}} onChange={(elements,appState,files)=>{
       const contentChanged=sceneGate.current.changed(elements,appState.viewBackgroundColor+'|'+(appState.theme||'light')),key=Object.keys(appState.selectedElementIds).join('|')+'|'+(appState.editingTextElement?.id||'');
       if(contentChanged||key!==selectionKey.current||selectionDirty.current){selectionKey.current=key;
@@ -360,10 +474,15 @@ const Board=forwardRef<BoardHandle,{id:string;name:string;connected:boolean;auth
       }
       if(loadingRef.current||!contentChanged)return;
       const drawing={elements:[...elements],appState:{viewBackgroundColor:appState.viewBackgroundColor,theme:appState.theme},files};
-      const sig=signature(drawing);if(sig===savedSignature.current)return;savedSignature.current=sig;latest.current=drawing;pending.current=true;if(!navigator.onLine||blocked.current==='network')forceUpload.current=true;
-      status(active.current?'有修改 · 约 5 秒后自动上传':'本机内容已修改 · 云端未同步');
-      if(localTimer.current)clearTimeout(localTimer.current);localTimer.current=setTimeout(()=>void persist().catch(()=>status('本地保存失败，请立即导出备份')),500);
-      if(active.current)queue();
+      latest.current=drawing;pending.current=true;
+      if(blocked.current==='content'){retryAt.current=0;blocked.current='';}
+      if(reviewRequired.current)status('本机与云端有不同版本 · 请在云端面板选择');
+      else status(active.current?'有修改 · 稍后自动同步':'本机已修改 · 等待云端同步');
+      // Throttle rather than debounce. Continuous ink still gets checkpoints.
+      if(!localTimer.current)localTimer.current=setTimeout(()=>{
+        localTimer.current=null;void persist().catch(()=>status('本地保存失败，请立即导出备份'));
+      },550);
+      if(onlineSession.current&&!reviewRequired.current)queue();
     }}>{menu}</Excalidraw>}</section>
   </>;
 });

@@ -55,5 +55,5 @@ export function AutoAlign({api,enabled,onToggle}:{api:ExcalidrawImperativeAPI|nu
     const up=api.onPointerUp(()=>{if(frame)cancelAnimationFrame(frame);apply();candidate=null;upFrame=requestAnimationFrame(()=>{api.updateScene({appState:{snapLines:[]},captureUpdate:CaptureUpdateAction.NEVER});});});
     return()=>{unsubscribe();up();cancelAnimationFrame(frame);cancelAnimationFrame(upFrame);document.removeEventListener('pointermove',track,true);document.removeEventListener('pointerdown',track,true);document.removeEventListener('keydown',track,true);document.removeEventListener('keyup',track,true);};
   },[api,enabled]);
-  return <button aria-pressed={enabled} title="移动、拉伸及端点编辑时自动对齐；Alt＋S 切换，Ctrl／Command 临时绕过" onClick={onToggle}>自动对齐：{enabled?'开':'关'}</button>;
+  return <button aria-label="自动对齐" aria-pressed={enabled} title="移动、拉伸及端点编辑时自动对齐；Alt＋S 切换，Ctrl／Command 临时绕过" onClick={onToggle}><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M12 2v4m0 12v4m0-12v4"/><rect x="4" y="6" width="16" height="4" rx="1"/><rect x="7" y="14" width="10" height="4" rx="1"/></svg></button>;
 }

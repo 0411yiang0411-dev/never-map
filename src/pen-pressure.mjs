@@ -2,14 +2,28 @@ export function penSettings(input={}){
   const number=(value,fallback,min,max)=>Math.max(min,Math.min(max,Number.isFinite(Number(value))?Number(value):fallback));
   return {enabled:input.enabled!==false,width:number(input.width,2,.5,24),sensitivity:number(input.sensitivity,1,.25,3),minimum:number(input.minimum,.15,.05,1)};
 }
+export const penPresets=[
+  {label:'细笔',settings:penSettings({enabled:false,width:1})},
+  {label:'钢笔',settings:penSettings()},
+  {label:'记号',settings:penSettings({enabled:false,width:6})}
+];
+export function activePreset(settings){
+  return penPresets.find(({settings:s})=>s.enabled===settings.enabled&&s.width===settings.width&&
+    (!s.enabled||(s.sensitivity===settings.sensitivity&&s.minimum===settings.minimum)));
+}
 export function pressureWidth(pressure,settings){
-  const s=penSettings(settings),p=Math.max(0,Math.min(1,pressure));
+  return inkWidth(pressure,penSettings(settings));
+}
+// Hot path for normalized settings. Do not reparse four slider values for every sample.
+export function inkWidth(pressure,s){
+  const p=Math.max(0,Math.min(1,pressure));
   return s.enabled?s.width*(s.minimum+(1-s.minimum)*Math.pow(p,1/s.sensitivity)):s.width;
 }
 const n=value=>String(Math.round(value*1000)/1000);
 export function pressureGeometry(points,pressures,settings){
   if(!points.length)return {path:'',x:0,y:0,width:1,height:1};
-  const radii=points.map((_,i)=>pressureWidth(pressures[i]??.5,settings)/2);let path='',minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+  const normalized=penSettings(settings);
+  const radii=points.map((_,i)=>inkWidth(pressures[i]??.5,normalized)/2);let path='',minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
   points.forEach(([x,y],i)=>{const r=radii[i];minX=Math.min(minX,x-r);minY=Math.min(minY,y-r);maxX=Math.max(maxX,x+r);maxY=Math.max(maxY,y+r);
     // Each circle and segment is independent. Appending a sample never edits
     // the preceding outline or smooths a sharp turn.

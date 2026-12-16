@@ -10,7 +10,7 @@ export function LassoTools({api}:{api:ExcalidrawImperativeAPI|null}){
     const unsubscribe=api.onChange((elements,app)=>{setActive(app.activeTool.type==='custom'&&app.activeTool.customType==='lasso');setCount(elements.filter(e=>!e.isDeleted&&app.selectedElementIds[e.id]).length);});
     const stop=(e:PointerEvent)=>{e.preventDefault();e.stopImmediatePropagation();};
     const point=(e:PointerEvent)=>{const app=api.getAppState();return [(e.clientX-app.offsetLeft)/app.zoom.value-app.scrollX,(e.clientY-app.offsetTop)/app.zoom.value-app.scrollY];};
-    const down=(e:PointerEvent)=>{const app=api.getAppState();if(e.pointerType==='touch'||e.button!==0||app.activeTool.type!=='custom'||app.activeTool.customType!=='lasso'||!(e.target instanceof Element)||!e.target.matches('.excalidraw canvas'))return;
+    const down=(e:PointerEvent)=>{const app=api.getAppState();if((e.pointerType==='touch'&&document.documentElement.dataset.nmTouch!=='edit')||e.button!==0||app.activeTool.type!=='custom'||app.activeTool.customType!=='lasso'||!(e.target instanceof Element)||!e.target.matches('.excalidraw canvas'))return;
       stop(e);pointer=e.pointerId;polygon=[point(e)];const ns='http://www.w3.org/2000/svg';overlay=document.createElementNS(ns,'svg');overlay.classList.add('nm-lasso-preview');path=document.createElementNS(ns,'path');overlay.appendChild(path);document.body.appendChild(overlay);try{e.target.setPointerCapture(pointer);}catch{}
     };
     const move=(e:PointerEvent)=>{if(e.pointerId!==pointer)return;stop(e);polygon.push(point(e));const app=api.getAppState();path?.setAttribute('d',polygon.map((p,i)=>`${i?'L':'M'}${(p[0]+app.scrollX)*app.zoom.value+app.offsetLeft},${(p[1]+app.scrollY)*app.zoom.value+app.offsetTop}`).join(' ')+'Z');};

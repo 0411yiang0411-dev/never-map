@@ -33,3 +33,29 @@ dependencies {
     implementation 'androidx.webkit:webkit:1.14.0'
     testImplementation 'junit:junit:4.13.2'
 }
+
+// Only the active Vite build belongs in the APK. dist may also contain older
+// browser releases, diagnostic pages, source maps and hosting configuration.
+def webRoot = rootProject.file('../dist')
+def manifestFile = new File(webRoot, '.vite/manifest.json')
+def editorDir = layout.buildDirectory.dir('generated/neverMapEditor')
+def stageEditor = tasks.register('stageEditor', Sync) {
+    if (!manifestFile.isFile()) {
+        throw new GradleException('Run pnpm run build in the repository root before building Android.')
+    }
+    def manifest = new groovy.json.JsonSlurper().parse(manifestFile)
+    def sources = ['index.html', 'THIRD-PARTY-NOTICES.txt', 'fonts/**/*.woff2']
+    manifest.values().each { entry ->
+        ([entry.file] + (entry.css ?: []) + (entry.assets ?: [])).each { path ->
+            if (path ==~ /assets\/[A-Za-z0-9_.-]+\.(js|css|woff2)/) sources.add(path)
+        }
+    }
+    inputs.file manifestFile
+    from(webRoot) {
+        into 'editor'
+        include sources
+    }
+    into editorDir
+}
+android.sourceSets.main.assets.srcDir(editorDir)
+tasks.named('preBuild').configure { dependsOn stageEditor }

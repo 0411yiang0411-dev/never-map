@@ -39,3 +39,24 @@ test('unavailable cache storage falls back to the network for navigation',async(
  vm.runInNewContext(template.replace('__CACHE_VERSION__','test').replace('__CORE_ASSETS__','[]').replace('__ENTRY_SCRIPT__','"/assets/main.js"'),context);
  let result;handlers.fetch({request:{method:'GET',url:'https://never-map.test/',mode:'navigate'},respondWith:value=>result=value});assert.equal(await result,network);
 });
+
+test('static JS survives both unavailable and full cache storage',async()=>{
+ for(const denied of [true,false]){
+  const handlers={},network=new Response('editor.js');
+  const cache={match:async()=>null,put:async()=>{throw Error('disk full');}};
+  const context={URL,Request,Response,self:{location:{origin:'https://never-map.test'},addEventListener:(name,fn)=>handlers[name]=fn},
+    caches:{open:async()=>{if(denied)throw Error('denied');return cache;},match:async()=>null},fetch:async()=>network};
+  vm.runInNewContext(template.replace('__CACHE_VERSION__','test').replace('__CORE_ASSETS__','[]').replace('__ENTRY_SCRIPT__','"/assets/main.js"'),context);
+  let result;handlers.fetch({request:{method:'GET',url:'https://never-map.test/assets/main.js',mode:'cors'},respondWith:value=>result=value});
+  assert.equal(await result,network);
+ }
+});
+
+test('anonymous preloads of public module assets survive Vary Origin offline',async()=>{
+ const handlers={},cached=new Response('module');
+ const context={URL,Request,Response,self:{location:{origin:'https://never-map.test'},addEventListener:(name,fn)=>handlers[name]=fn},
+   caches:{open:async()=>({match:async(_request,options)=>options?.ignoreVary?cached:null})},fetch:async()=>{throw Error('offline');}};
+ vm.runInNewContext(template.replace('__CACHE_VERSION__','test').replace('__CORE_ASSETS__','[]').replace('__ENTRY_SCRIPT__','"/assets/main.js"'),context);
+ let result;handlers.fetch({request:{method:'GET',url:'https://never-map.test/assets/main.js',mode:'cors'},respondWith:value=>result=value});
+ assert.equal(await result,cached);
+});

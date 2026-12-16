@@ -19,6 +19,18 @@ jobs:
       ANDROID_VERSION_CODE: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '11.25.0'
+      - name: Build offline editor before preparing signing material
+        run: |
+          mkdir -p .tmp .cache
+          pnpm config set store-dir "$PWD/.cache/pnpm-store"
+          pnpm install --frozen-lockfile
+          pnpm run build
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -53,6 +65,7 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs output/android/never-map.apk > output/android/apk-verification.txt
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging output/android/never-map.apk >> output/android/apk-verification.txt
           cat android/app/build/intermediates/lint_intermediate_text_report/release/lintReportRelease/lint-results-release.txt
+          python3 android/verify-editor.py output/android/never-map.apk
           cd output/android
           sha256sum never-map.apk > SHA256SUMS.txt
       - name: Prepare update manifest
