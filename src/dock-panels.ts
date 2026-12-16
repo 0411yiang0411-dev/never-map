@@ -18,7 +18,9 @@ export function useDockPanels(root:RefObject<HTMLDivElement|null>,panel:string|n
         if(doc.style.getPropertyValue('--nm-'+key)!==value)doc.style.setProperty('--nm-'+key,value);
       }
       const b=dock.getBoundingClientRect();
-      doc.dataset.nmCompactRoom=String(room.bottom-room.top<275);
+      doc.dataset.nmShortRoom=String(room.bottom-room.top<214);
+      doc.dataset.nmShortTemplates=String(room.bottom-room.top<420);
+      doc.dataset.nmCompactRoom=String(room.bottom-room.top<(innerWidth<540?345:275));
       const overlap=(dock.dataset.dockSide==='bottom'||dock.dataset.dockSide==='floating')&&dock.offsetWidth&&b.bottom>innerHeight-64&&
         (b.left<(document.querySelector('.excalidraw--mobile')?90:238)||b.right>innerWidth-65);
       doc.style.setProperty('--nm-footer-rise',overlap?Math.max(0,innerHeight-b.top-5)+'px':'0px');

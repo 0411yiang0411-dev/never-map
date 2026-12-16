@@ -206,3 +206,68 @@ body .nm-cloud-panel{
   }
   :root[data-nm-compact-room=true] .nm-catalog :is(.nm-settings,.nm-family){padding-block:1px}
 }
+
+/* A floating, two-row toolbar can split a short phone into two small rooms.
+   Keep a complete result row usable on either side, including the pager. */
+@media (max-width:539px) {
+  :root[data-nm-compact-room=true] .nm-book .nm-book-inner {padding:4px 8px}
+  :root[data-nm-compact-room=true] .nm-book :is(.nm-book-top,.nm-book-actions,.nm-lib-filter) button{
+    min-height:32px;padding-block:3px
+  }
+  :root[data-nm-compact-room=true] .nm-book .nm-book-actions{min-height:34px;padding-top:2px}
+  :root[data-nm-compact-room=true] .nm-book .nm-query{margin-top:4px}
+  :root[data-nm-compact-room=true] .nm-book .nm-query input{height:32px}
+  :root[data-nm-compact-room=true] .nm-library{padding-block:3px;gap:3px}
+  :root[data-nm-compact-room=true] .nm-library .nm-lib-filter{row-gap:2px}
+  :root[data-nm-compact-room=true] .nm-library .nm-lib-folders select{height:30px}
+  :root[data-nm-compact-room=true] .nm-library .nm-lib-note{display:none}
+  :root[data-nm-compact-room=true] .nm-library .nm-lib-stage[data-row=true] .nm-lib-thumb{display:none}
+  :root[data-nm-compact-room=true] .nm-library .nm-lib-stage[data-row=true] .nm-lib-tools{gap:0}
+  :root[data-nm-compact-room=true] .nm-book .nm-book-list{margin-block:3px}
+}
+
+/* Templates keep their previews inline when the tray floats near mid-screen. */
+:root[data-nm-short-templates=true] .nm-book .nm-templates{gap:4px}
+:root[data-nm-short-templates=true] .nm-book .nm-templates button{
+  flex-direction:row;align-items:center;justify-content:center;padding:3px;min-height:36px;gap:4px
+}
+:root[data-nm-short-templates=true] .nm-book .nm-templates button svg{max-width:40px;max-height:26px;margin:0}
+:root[data-nm-short-templates=true] .nm-book .nm-templates button small{display:none}
+:root[data-nm-short-templates=true] .nm-book:has(.nm-templates) .nm-book-list{margin-block:2px}
+:root[data-nm-compact-room=true] .nm-book:has(.nm-templates) .nm-book-actions{display:none}
+@media(max-width:360px){
+  :root[data-nm-short-templates=true] .nm-book .nm-templates strong{font-size:12px}
+}
+
+/* In split landscape use the spare width for actions and paging. */
+@media(min-width:540px){
+  :root[data-nm-short-room=true] .nm-book .nm-book-inner{padding:4px 8px}
+  :root[data-nm-short-room=true] .nm-book .nm-book-inner:has(.nm-library){
+    display:grid;grid-template-columns:minmax(0,1fr) 104px;grid-template-rows:36px minmax(0,1fr);gap:0 6px
+  }
+  :root[data-nm-short-room=true] .nm-book .nm-book-top{grid-column:1/-1}
+  :root[data-nm-short-room=true] .nm-book .nm-query{top:4px}
+  :root[data-nm-short-room=true] .nm-book .nm-book-inner:has(.nm-library) .nm-book-actions{
+    flex-direction:column;justify-content:center;border:none;padding:0;gap:4px
+  }
+  :root[data-nm-short-room=true] .nm-book .nm-book-actions button{font-size:13px;padding:4px;min-height:32px}
+  :root[data-nm-short-room=true] .nm-library{gap:2px;padding:2px 0}
+  :root[data-nm-short-room=true] .nm-library .nm-lib-note{display:none}
+  :root[data-nm-short-room=true] .nm-library .nm-lib-thumb{display:none}
+  :root[data-nm-short-room=true] .nm-book .nm-templates{grid-template-columns:repeat(3,1fr)}
+  :root[data-nm-short-room=true] .nm-templates button[aria-label="单条待办"]{grid-column:span 2}
+  :root[data-nm-short-room=true] .nm-book-list:has(.nm-book-pages){
+    display:flex;align-items:center;gap:12px;margin:1px 0;padding:0
+  }
+  :root[data-nm-short-room=true] .nm-book-list .nm-book-pages{flex:none;gap:8px;margin:0}
+  :root[data-nm-short-room=true] .nm-book-list :is(p,.nm-row){flex:1;min-width:0;padding:0;margin:0;font-size:13px}
+  :root[data-nm-short-room=true] .nm-book-list .nm-row button{min-height:34px;height:34px}
+  :root[data-nm-short-room=true] .nm-book .nm-book-actions{min-height:32px;padding-top:2px}
+}
+@media(max-width:539px){
+  :root[data-nm-compact-room=true] .nm-library{position:relative}
+  :root[data-nm-compact-room=true] .nm-library:has([data-inline=true]) .nm-lib-folders{padding-right:74px}
+  :root[data-nm-compact-room=true] .nm-library [data-inline=true] .nm-lib-pages{
+    position:absolute;right:0;top:40px
+  }
+}
