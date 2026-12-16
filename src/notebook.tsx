@@ -1,11 +1,17 @@
+import {frameNotebook} from './notebook-viewport';
 import {useEffect, useRef, useState, type ReactNode} from 'react';
 import type {ExcalidrawImperativeAPI as Editor} from '@excalidraw/excalidraw/types';
 import {CaptureUpdateAction} from '@excalidraw/excalidraw';
 import {matchRows,searchRows} from './notebook-model.mjs';
 import {checkTask,insertPage,selectedNode} from './notebook-actions';
+import {CardTools} from './notebook-cards';
 import './notebook.css';
 
 const paths={
+  pen:'M15 5l4 4M3 21l5-1L21 7a2 2 0 0 0 0-3l-1-1a2 2 0 0 0-3 0L4 16Z',
+  eraser:'m8 20-5-5a2 2 0 0 1 0-3L13 2a2 2 0 0 1 3 0l5 5a2 2 0 0 1 0 3L11 20H8Zm-1-12 9 8m-7 4h12',
+  undo:'M9 5 3 11l6 6M3 11h11a6 6 0 0 1 6 6v2',
+  redo:'M15 5l6 6-6 6m6-6H10a6 6 0 0 0-6 6v2',
   pages:'M5 3h13a2 2 0 0 1 2 2v16H6a2 2 0 0 1-2-2V4a1 1 0 0 1 1-1ZM8 3v18m4-13h5m-5 4h3',
   plus:'M5 12h14M12 5v14', close:'M6 6l12 12M6 18 18 6',
   sync:'M20 10a8 8 0 0 0-14-3L4 9m0-5v5h5m-5 5a8 8 0 0 0 14 3l2-2m0 5v-5h-5',
@@ -18,10 +24,28 @@ const paths={
 function Icon({name}:{name:keyof typeof paths}){
   return <svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]}/></svg>;
 }
+function WritingTools({api}:{api:Editor}){
+  const [tool,setTool]=useState(api.getAppState().activeTool.type);
+  useEffect(()=>{
+    let active=api.getAppState().activeTool.type;
+    setTool(active);
+    return api.onChange((_,app)=>{
+      if(active!==app.activeTool.type){active=app.activeTool.type;setTool(active);}
+    });
+  },[api]);
+  const history=(name:string)=>document.querySelector<HTMLButtonElement>('.excalidraw [data-testid="button-'+name+'"]')?.click();
+  return <div className="nm-write" data-tool={tool}>
+    <button title="画笔" aria-label="切换画笔" aria-pressed={tool==='freedraw'} onClick={()=>api.setActiveTool({type:'freedraw'})}><Icon name="pen"/></button>
+    <button title="橡皮" aria-label="切换橡皮" aria-pressed={tool==='eraser'} onClick={()=>api.setActiveTool({type:'eraser'})}><Icon name="eraser"/></button>
+    <i/>
+    <button title="撤销" aria-label="快速撤销" onClick={()=>history('undo')}><Icon name="undo"/></button>
+    <button title="重做" aria-label="快速重做" onClick={()=>history('redo')}><Icon name="redo"/></button>
+  </div>;
+}
 const templates=[
   ['plan','今日计划','三项待办和随手记'],['map','思维导图','一个主题和三个分支'],
   ['paper','横线笔记','留出连续书写空间'],['journal','每日手帐','心情、记录和期待'],
-  ['task','单条待办','在清单里一键勾选'],['branch','添加分支','先选中矩形节点']
+  ['task','单条待办','点方框即可勾选'],['branch','添加分支','先选中矩形节点']
 ];
 function Preview({type}:{type:string}){
   const map=type==='map'||type==='branch';
@@ -104,7 +128,7 @@ export function Notebook({api,id,name,list,message,connected,locked,align,onSwit
     try{
       insertPage(api,type);hide();
       focusEditor();
-      setTip(type==='map'||type==='branch'?'选中节点后按 Tab 或点「＋」添加分支':type==='plan'||type==='task'?'双击编辑，点笔记本图标进入「待办」勾选':'选择画笔即可书写');
+      setTip(type==='map'||type==='branch'?'点节点旁的 ＋ 或按 Tab 加分支':type==='plan'||type==='task'?'轻点方框勾选，双击文字编辑':'选择画笔即可书写');
     }
     catch(e){setError((e as Error).message);api.setToast({message:(e as Error).message});}
   }
@@ -113,7 +137,7 @@ export function Notebook({api,id,name,list,message,connected,locked,align,onSwit
     if(!el){setError('此内容已更新，请重新查找');return;}
     hide();api.setActiveTool({type:'selection'});
     api.updateScene({appState:{selectedElementIds:{[el.id]:true}},captureUpdate:CaptureUpdateAction.NEVER});
-    api.scrollToContent(el,{fitToContent:true,maxZoom:1.25,animate:false});
+    frameNotebook(api,[el],true,1.25);
   }
   const togglePin=(key:string)=>{
     const next=pinned.includes(key)?pinned.filter(i=>i!==key):[key,...pinned];
@@ -125,6 +149,7 @@ export function Notebook({api,id,name,list,message,connected,locked,align,onSwit
   const state=warning?'warn':!online?'offline':!connected?'local':/已同步|与云端同步|云端已|已恢复原/.test(message)?'ok':/正在|稍后|等待|已排队/.test(message)?'pending':'ready';
   const label=({warn:'检查同步',offline:'离线',local:'本机',ok:'已同步',ready:'已连接',pending:'同步中'})[state];
   return <>
+    {api&&!locked&&!tab&&<CardTools api={api} add={()=>insert('branch')}/>}
     <div className="nm-notebook" data-focus={focus} data-state={state} role="group" aria-label="笔记工具">
       <button className="nm-open" title={name+' · 画布、查找和待办'} aria-label="画布与笔记" onClick={()=>open('画布')}><Icon name="pages"/><b>{name}</b></button>
       <button title="查找画布内容 (Ctrl / ⌘ K)" aria-label="查找画布内容" onClick={()=>open('查找')}><Icon name="search"/></button>
@@ -138,10 +163,11 @@ export function Notebook({api,id,name,list,message,connected,locked,align,onSwit
           <path d="M9 10V5a1.65 1.65 0 0 1 3.3 0v6-2a1.6 1.6 0 0 1 3.2 0v2a1.6 1.6 0 0 1 3.2 0v1a1.45 1.45 0 0 1 2.9 0v3c0 4-2 6.2-6.3 6.2h-2c-2 0-3.5-1-5.2-3L4 13.4c-1.4-2 .5-3.4 2-2.4l3 2.2V10Z"/>
         </svg>
       </button>
-      <button title={focus?'退出专注':'收起辅助工具'} aria-label="专注书写" aria-pressed={focus} onClick={()=>setFocus(!focus)}><Icon name="focus"/></button>
+      {focus&&api&&<WritingTools api={api}/>}
+      <button title={focus?'退出专注':'专注书写'} aria-label="专注书写" aria-pressed={focus} onClick={()=>{setFocus(!focus);setTip(focus?'':'专注书写 · 再点一次退出');}}><Icon name="focus"/></button>
       <i/>
       <button className="nm-state" title={message+' · 查看云端与共享'} aria-label={'云端与共享，'+label} onClick={onCloud}><span/>{label}</button>
-      <button className="nm-sync-button" disabled={locked} title={connected?'立即以本机版本覆盖云端':'连接云端'} aria-label="同步：以本机内容覆盖云端" onClick={connected?onSync:onCloud}><Icon name="sync"/></button>
+      <button className="nm-sync-button" disabled={locked} title={connected?'立即以本机版本覆盖云端':'连接云端'} aria-label={connected?'同步：以本机内容覆盖云端':'连接云端'} onClick={connected?onSync:onCloud}><Icon name="sync"/></button>
     </div>
     {tip&&online&&!warning&&<span className="nm-tip" role="status">{tip}</span>}
     <button className="nm-sync-status" role="status" data-alert={warning||!online} title={message} onClick={onCloud}>{online?message:'离线编辑中，联网后自动同步'}</button>

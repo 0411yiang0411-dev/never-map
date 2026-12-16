@@ -16,11 +16,11 @@ function edge(a,b){
     startArrowhead:null,endArrowhead:'arrow'};
 }
 export function branch(source,all,id) {
-  const x=source.x+source.width+116,center=source.y+source.height/2-32;
+  const x=source.x+source.width+136,center=source.y+source.height/2-32;
   let y=center;
   // Search alternately above and below, staying nearest to the parent.
   for(let i=0;i<80;i++){
-    y=center+(i%2?1:-1)*Math.ceil(i/2)*100;
+    y=center+(i%2?1:-1)*Math.ceil(i/2)*112;
     if(!all.some(e=>!e.isDeleted&&e.type!=='arrow'&&e.x<x+220&&e.x+e.width>x-16&&e.y<y+80&&e.y+e.height>y-16))break;
   }
   const child=rect(id,x,y,200,64,'新分支',colors[1],{mapNode:true});
@@ -49,7 +49,18 @@ export function template(kind,x,y,uid,day) {
   }
   return [text(left,top,day+'   /   笔记',24),line(48,'#8882ce'),...Array.from({length:11},(_,i)=>line(90+41*i))];
 }
+// The editable label may be entirely replaced by an IME or paste. A task
+// belongs to its parent card even when the checkbox character was removed.
+export function taskInfo(label,parent){
+  const value=label.originalText||label.text||'';
+  const card=parent?.customData?.task&&!parent.isDeleted?parent.customData:null;
+  const marked=/^[☐☑]/.test(value);
+  if(!card&&!marked)return null;
+  const done=card?.taskDone??value.startsWith('☑');
+  return {label:(marked?value.slice(1):value).trim()||'未命名待办',done};
+}
 export function searchRows(elements){
+  const parents=new Map(elements.filter(e=>e.customData?.task&&!e.isDeleted).map(e=>[e.id,e]));
   const rows=[];
   for(const e of elements){
     if(e.isDeleted)continue;
@@ -59,7 +70,8 @@ export function searchRows(elements){
     };
     if(e.type==='text'){
       const value=e.originalText||e.text||'';
-      if(/^[☐☑]/.test(value))add('待办',value.slice(1),-1,value.startsWith('☑'));
+      const task=taskInfo(e,parents.get(e.containerId));
+      if(task)add('待办',task.label,-1,task.done);
       else add('文字',value);
     }
     if(e.type==='frame')add('画框',e.name);

@@ -5,6 +5,52 @@ import {appendPointerEvent,inkCoordinate,createTouchGesture,updateTouchGesture,u
 import {penSettings} from './pen-pressure.mjs';
 import {createInkPreview} from './pen-ink.mjs';
 import {PenSettings} from './pen-settings';
+import {placeTextareaCaret} from './text-caret';
+
+// Excalidraw starts editing on the second touchstart. Android then sends
+// compatibility mouse events for that same gesture, opening a second editor
+// and immediately blurring both. Suppress only the touchend that opened one.
+function preserveTouchEditor(){
+  let candidate:Touch|null=null,frame=0;
+  let previous:Touch|null=null,expires=0;
+  const nearby=(a:Touch,b:Touch)=>Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)<=26;
+  const editor=()=>document.querySelector<HTMLTextAreaElement>('textarea.excalidraw-wysiwyg');
+  const down=(event:TouchEvent)=>{
+    candidate=event.touches.length===1&&event.target instanceof HTMLCanvasElement&&
+      event.target.closest('.excalidraw')&&!editor()?event.touches[0]:null;
+    if(!candidate){previous=null;return;}
+    // The native double-tap handler checks time only. A quick tap after a
+    // drag, pinch or tap elsewhere must not open an editor at this new point.
+    if(event.timeStamp<expires&&(!previous||!nearby(candidate,previous))){
+      candidate=null;event.stopPropagation();return;
+    }
+    expires=event.timeStamp+300;
+    previous=null;
+  };
+  const cancel=()=>{candidate=null;};
+  const up=(event:TouchEvent)=>{
+    const start=candidate;
+    candidate=null;
+    if(!start||event.touches.length||event.changedTouches[0]?.identifier!==start.identifier)return;
+    if(nearby(start,event.changedTouches[0]))previous=start;
+    const textarea=editor();
+    if(!textarea)return;
+    if(event.cancelable)event.preventDefault();
+    cancelAnimationFrame(frame);
+    frame=requestAnimationFrame(()=>{frame=requestAnimationFrame(()=>{
+      if(textarea.isConnected&&document.activeElement===textarea)placeTextareaCaret(textarea,start.clientX,start.clientY);
+    });});
+  };
+  document.addEventListener('touchstart',down,{capture:true,passive:true});
+  document.addEventListener('touchcancel',cancel,true);
+  document.addEventListener('touchend',up,{capture:true,passive:false});
+  return()=>{
+    cancelAnimationFrame(frame);
+    document.removeEventListener('touchstart',down,true);
+    document.removeEventListener('touchcancel',cancel,true);
+    document.removeEventListener('touchend',up,true);
+  };
+}
 
 const key='never-map-pen-settings';
 function loadSettings(){
@@ -15,6 +61,7 @@ function loadSettings(){
 }
 
 export function DeviceInput({api}:{api:ExcalidrawImperativeAPI|null}){
+  useEffect(preserveTouchEditor,[]);
   const [settings,setSettings]=useState(loadSettings);
   const settingsRef=useRef(settings);
   settingsRef.current=settings;

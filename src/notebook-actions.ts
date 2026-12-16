@@ -1,6 +1,7 @@
+import {frameNotebook} from './notebook-viewport';
 import { CaptureUpdateAction, convertToExcalidrawElements, newElementWith } from '@excalidraw/excalidraw';
 import type { ExcalidrawImperativeAPI as Editor } from '@excalidraw/excalidraw/types';
-import { branch, template, freeCenter } from './notebook-model.mjs';
+import { branch, template, freeCenter, taskInfo } from './notebook-model.mjs';
 import { writeNote } from './rich-notes';
 
 export function selectedNode(api:Editor){
@@ -37,7 +38,7 @@ export function insertPage(api:Editor,kind:string) {
   const first=next.find(e=>e.type==='rectangle');
   api.setActiveTool({type:'selection'});
   api.updateScene({elements:[...previous,...next],appState:{selectedElementIds:first&&['branch','map','task'].includes(kind)?{[first.id]:true}:{}},captureUpdate:CaptureUpdateAction.IMMEDIATELY});
-  api.scrollToContent(kind==='branch'?[active!,...next]:next,{fitToContent:true,maxZoom:1,animate:false});
+  frameNotebook(api,kind==='branch'?[active!,...next]:next,!!first&&['branch','map','task'].includes(kind),1);
 }
 export async function checkTask(api:Editor,row:{id:string;block:number;done:boolean}){
   const all=api.getSceneElementsIncludingDeleted(),e=all.find(e=>e.id===row.id&&!e.isDeleted);
@@ -48,9 +49,13 @@ export async function checkTask(api:Editor,row:{id:string;block:number;done:bool
     if(b?.type!=='todo'||!!b.checked!==row.done)throw new Error('待办已更新，请重新打开');
     const blocks=note.blocks.map((v:any,i:number)=>i===row.block?{...v,checked:!b.checked}:v);
     await writeNote(api,e,blocks,note.width,note.fontSize,note.inline);
-  }else if(e.type==='text'&&e.text.startsWith(row.done?'☑':'☐')){
+  }else if(e.type==='text'){
+    const parent=all.find(el=>el.id===e.containerId&&el.customData?.task&&!el.isDeleted);
+    const info=taskInfo(e,parent);
+    if(!info||info.done!==row.done||parent?.locked)throw new Error('待办已更新或锁定，请重新打开');
     const change=(text:string)=>text.replace(/^[☐☑]/,row.done?'☐':'☑');
     const updated=newElementWith(e,{text:change(e.text),originalText:change(e.originalText||e.text)});
-    api.updateScene({elements:all.map(el=>el.id===e.id?updated:el),captureUpdate:CaptureUpdateAction.IMMEDIATELY});
+    api.updateScene({elements:all.map(el=>el.id===e.id?updated:parent&&el.id===parent.id?
+      newElementWith(el,{customData:{...el.customData,taskDone:!row.done}}):el),captureUpdate:CaptureUpdateAction.IMMEDIATELY});
   }else throw new Error('待办已更新，请重新打开');
 }

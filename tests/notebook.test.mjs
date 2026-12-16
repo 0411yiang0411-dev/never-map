@@ -19,6 +19,7 @@ test('map branches point at the actual editable nodes and avoid occupied space',
  assert.deepEqual(arrows.map(v=>v.end.id),[a.id,b.id,c.id]);
  assert(arrows.every(e=>e.start.id===root.id));
  const [next,link]=branch(root,[a,b,c],'extra');
+ assert.equal(next.x,b.x);assert.equal(next.y-c.y,c.y-b.y);
  assert.equal(link.end.id,next.id);assert.equal(link.start.id,root.id);
  for(const old of [a,b,c])assert(Math.abs(next.y-old.y)>old.height);
 });
@@ -33,4 +34,12 @@ test('journal and writing paper use real local dates and grouped native lines',(
   assert(page[0].text.includes('10月1日'));assert(page.filter(e=>e.type==='line').every(e=>e.groupIds[0]==='group'));
  }
  assert.equal(template('plan',0,0,()=>'id','').filter(e=>e.customData?.task).length,3);
+});
+test('renaming the whole bound label keeps its task, target and completion state',()=>{
+  const card={type:'rectangle',id:'card',customData:{task:true,taskDone:true}};
+  const label={type:'text',containerId:'card',id:'label',text:'核对本周清单'};
+  assert.deepEqual(searchRows([label,card]),[{id:'label',target:'card',type:'待办',label:label.text,block:-1,done:true}]);
+  assert.equal(searchRows([label,{...card,isDeleted:true}])[0].type,'文字');
+  assert.equal(searchRows([{...label,text:'☑  旧版任务'},{...card,customData:{task:true}}])[0].done,true);
+  assert.equal(searchRows([{...label,text:'☐'}])[0].label,'未命名待办');
 });

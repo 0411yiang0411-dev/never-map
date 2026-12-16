@@ -41,7 +41,7 @@
 .nm-notebook[data-state=pending] .nm-state span{background:#827bea}
 .nm-notebook:is([data-state=offline],[data-state=warn]) .nm-state span{background:#e69929}
 .nm-notebook .nm-sync-button{position:static;background:transparent;border:0;box-shadow:none;color:var(--nm-ink)}
-.nm-notebook[data-focus=true]>:not([aria-label="专注书写"]):not(.nm-state){display:none}
+.nm-notebook[data-focus=true]>:not([aria-label="专注书写"]):not(.nm-state):not(.nm-write){display:none}
 .nm-sync-status{display:none}
 .nm-sync-status[data-alert=true]{
  display:block;position:fixed;z-index:19;bottom:calc(70px + env(safe-area-inset-bottom));
@@ -145,3 +145,31 @@ body:has(.nm-table-inline) .excalidraw .HintViewer{display:none}
 .nm-table-sheet input[type=checkbox]{width:19px;height:19px;accent-color:#5751c5}
 .excalidraw .panelColumn>.nm-table-properties{order:-1;border-top:0;padding-top:2px;margin-top:0}
 .nm-notebook .nm-touch-mode{margin-inline:2px}
+
+
+.nm-notebook .nm-write{display:flex;align-items:center}
+body:has(.nm-write:is([data-tool=freedraw],[data-tool=eraser])) .excalidraw :is(.Island.App-toolbar,.HintViewer,.App-bottom-bar,.layer-ui__wrapper__footer,.footer-center,[data-testid=button-undo],[data-testid=button-redo]){
+  visibility:hidden;pointer-events:none
+}
+body:has(.nm-write:is([data-tool=freedraw],[data-tool=eraser])) .nm-notebook{left:50%;right:auto;transform:translateX(-50%);bottom:calc(11px + env(safe-area-inset-bottom))}
+body:has(.nm-write:is([data-tool=freedraw],[data-tool=eraser])) :is(.nm-tip,.nm-sync-status[data-alert=true]){bottom:calc(72px + env(safe-area-inset-bottom))}
+
+.nm-node-add{
+  position:fixed;top:0;left:0;z-index:12;width:40px;height:40px;display:grid;place-items:center;
+  padding:0;border:3px solid var(--nm-sheet);background:#5751c5;border-radius:50%;color:white;
+  box-shadow:var(--nm-shadow);touch-action:manipulation;cursor:pointer;
+}
+.nm-node-add[hidden],body:has(.nm-node-add:not([hidden])) .excalidraw .HintViewer,
+body:has(.inline-rich-editor,.nm-table-inline,.nm-cloud-panel,.canvas-name-modal) .nm-node-add{display:none}
+.nm-node-add:hover{background:#413ba6}
+.nm-node-add:focus-visible{outline:2px solid var(--nm-accent);outline-offset:2px}
+@media(min-width:731px) and (max-width:855px) and (min-height:501px){
+  .nm-notebook{right:55px}
+  .nm-notebook .nm-open b,.nm-notebook>i{display:none}
+}
+@media(max-height:500px){.nm-tip,.excalidraw .HintViewer{display:none!important}}
+@media(max-width:730px),(max-height:500px){
+  :root:has(.App-menu__left .panelColumn) .nm-notebook[data-focus=true]{display:flex}
+  :root:has(.excalidraw-wysiwyg,.nm-table-inline,.inline-rich-editor,.excalidraw .dropdown-menu) .nm-notebook[data-focus=true]{display:none}
+}
+@media(max-width:360px){.nm-notebook[data-focus=true] .nm-write i{display:none}}

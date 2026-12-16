@@ -9,6 +9,16 @@ export function HandwritingEraser({api}:{api:ExcalidrawImperativeAPI|null}){
     let pointer:number|null=null,previous:number[]=[0,0],frame=0;
     let candidates:ReturnType<typeof eraserCandidate>[]=[],segments:number[][][]=[];
     const erased=new Set<string>();
+    // The native hint refers to an Alt modifier from the all-object eraser.
+    let active=false;
+    const syncHint=()=>{
+      const next=api.getAppState().activeTool.type==='eraser';
+      if(active===next)return;
+      active=next;
+      document.documentElement.toggleAttribute('data-nm-eraser',active);
+    };
+    syncHint();
+    const unsubscribe=api.onChange(syncHint);
     const overlay=document.createElement('canvas');
     overlay.className='nm-pen-preview';
     overlay.setAttribute('aria-hidden','true');
@@ -23,15 +33,26 @@ export function HandwritingEraser({api}:{api:ExcalidrawImperativeAPI|null}){
       const ctx=overlay.getContext('2d');
       if(!ctx)return;
       ctx.setTransform(z,0,0,z,app.offsetLeft+app.scrollX*z,app.offsetTop+app.scrollY*z);
-      ctx.lineWidth=candidate.width+2/z;
-      ctx.lineCap='round';
       ctx.lineJoin='round';
-      ctx.strokeStyle='rgba(231,78,91,.72)';
       ctx.beginPath();
       const [[x,y]]=candidate.points;
       ctx.moveTo(x,y);
       for(const [px,py] of candidate.points)ctx.lineTo(px,py);
+      // Selected strokes fade into the board. A broken edge is also legible
+      // for red ink, dark mode and people who cannot distinguish the colors.
+      ctx.save();
+      ctx.setLineDash([5/z,5/z]);
+      ctx.lineWidth=candidate.width+6/z;
+      ctx.strokeStyle='#6360bf';
+      ctx.globalAlpha=.5;
       ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.lineCap='round';
+      ctx.strokeStyle=app.viewBackgroundColor||'#ffffff';
+      ctx.lineWidth=candidate.width+3/z;
+      ctx.globalAlpha=.78;
+      ctx.stroke();
+      ctx.restore();
     };
     const point=(event:PointerEvent)=>{
       const app=api.getAppState();
@@ -61,6 +82,7 @@ export function HandwritingEraser({api}:{api:ExcalidrawImperativeAPI|null}){
       const app=api.getAppState();
       if(app.activeTool.type!=='eraser'&&!(event.pointerType==='pen'&&event.button===5))return;
       stop(event);
+      overlay.style.filter=getComputedStyle(event.target).filter;
       pointer=event.pointerId;
       document.documentElement.dataset.nmInking='true';
       previous=point(event);
@@ -106,6 +128,8 @@ export function HandwritingEraser({api}:{api:ExcalidrawImperativeAPI|null}){
     document.addEventListener('pointercancel',up,true);
     document.addEventListener('lostpointercapture',up,true);
     return()=>{
+      unsubscribe();
+      document.documentElement.removeAttribute('data-nm-eraser');
       finish();
       for(const event of ['blur','pagehide','never-map-pause'])window.removeEventListener(event,finish,true);
       document.removeEventListener('pointerdown',down,true);
