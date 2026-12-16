@@ -1,0 +1,91 @@
+/* Contextual action strip. Position is relative to the actual selection. */
+.nm-quick{
+  position:fixed;left:0;top:0;z-index:17;display:flex;gap:1px;align-items:center;
+  width:max-content;max-width:calc(100vw - 16px);padding:3px;border-radius:13px;
+  background:var(--nm-sheet);color:var(--nm-ink);border:1px solid var(--nm-rule);
+  box-shadow:0 3px 5px #15172a08,0 7px 23px #15172a1c;
+  overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;
+  font:500 12.5px/1.2 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;
+  user-select:none;-webkit-touch-callout:none;touch-action:pan-x;
+}
+.nm-quick::-webkit-scrollbar{display:none}
+.nm-quick button{
+  display:inline-flex;gap:5px;align-items:center;justify-content:center;
+  background:transparent;color:inherit;font:inherit;flex:none;
+  height:35px;min-width:35px;padding:0 9px;white-space:nowrap;border:0;border-radius:9px;
+}
+.nm-quick button:first-child:not([data-command=return]),.nm-quick button[aria-pressed=true]{background:var(--nm-selected);color:var(--nm-accent)}
+.nm-quick button[data-command=delete]{color:#b53a46}
+:root[data-nm-theme=dark] .nm-quick button[data-command=delete]{color:#ff9caa}
+.nm-quick button:focus-visible{outline:2px solid var(--nm-accent);outline-offset:-2px}
+.nm-quick button:active{background:var(--nm-selected)}
+@media(hover:hover){.nm-quick button:not(:first-child):hover{background:var(--nm-tint)}}
+.nm-quick[data-menu=align] button{flex-direction:column;gap:2px;height:43px;font-size:11px;min-width:44px}
+.nm-quick[data-menu=align] button[data-command=return]{min-width:34px;padding:0}
+@media(any-pointer:coarse){.nm-quick button{height:40px;min-width:40px}}
+@media(max-width:416px){
+  .nm-quick{font-size:12px}
+  .nm-quick button{gap:4px;padding-inline:7px}
+  .nm-quick[data-menu=align] button{padding-inline:4px;min-width:42px}
+}
+@media(max-width:340px){
+  .nm-quick button{padding-inline:5px;gap:3px}
+  .nm-quick button svg{width:15px}
+}
+:root[data-nm-quick=bar]:not(:has(.nm-table-inline,.inline-rich-editor,.excalidraw-wysiwyg)) .excalidraw .selected-shape-actions,
+:root[data-nm-quick] .excalidraw .HintViewer,
+:root[data-nm-quick]:not(:has(.App-mobile-menu,.excalidraw-wysiwyg,.inline-rich-editor,.nm-table-inline)) .App-toolbar-content>button:is([aria-label="编辑"],[aria-label="复制"],[aria-label="删除"]){display:none!important}
+:root[data-nm-quick] .nm-tip{display:none}
+body:has(.nm-table-inline,.inline-rich-editor,.excalidraw-wysiwyg,.App-mobile-menu,.excalidraw .dropdown-menu,.nm-cloud-panel,.canvas-name-modal,dialog[open],.context-menu) :is(.nm-quick,.nm-node-add){display:none}
+body:has(.context-menu) :is(.nm-notebook,.nm-tip,.nm-sync-status){display:none!important}
+/* Even the less common native commands stay in one horizontally scrollable row. */
+.excalidraw .popover:has(.context-menu){max-width:calc(100vw - 18px);border-radius:13px}
+.excalidraw .popover .context-menu{
+  display:flex;flex-flow:row nowrap;gap:2px;align-items:center;
+  width:max-content;max-width:min(540px,calc(100vw - 20px));
+  padding:4px;overflow-x:auto;overscroll-behavior-x:contain;touch-action:pan-x;
+}
+.excalidraw .context-menu li{flex:none}
+.excalidraw .context-menu .context-menu-item{padding:6px 10px;font-size:13px;min-height:38px}
+.excalidraw .context-menu .context-menu-item__shortcut{display:none}
+.excalidraw .context-menu .context-menu-item-separator{flex:none;width:1px;height:18px;margin:0 3px;border:0;background:var(--nm-rule)}
+
+.nm-swatches{display:flex;align-items:center;gap:1px}
+.nm-swatches small{padding-inline:6px;font-size:12px;color:var(--nm-muted)}
+.nm-quick .nm-swatches .nm-color-mode{font-size:12px;padding:4px;color:var(--nm-accent)}
+.nm-quick .nm-swatches button.nm-swatch{background:transparent;min-width:34px;padding-inline:5px}
+.nm-quick .nm-swatch span{display:block;width:22px;height:22px;border-radius:50%;box-shadow:inset 0 0 0 1px #74748440}
+.nm-quick .nm-swatch:is(:hover,:focus-visible) span{outline:2px solid var(--nm-accent);outline-offset:2px}
+.nm-quick .nm-swatch span[data-empty=true]{background:linear-gradient(135deg,transparent 46%,#e06a70 47% 53%,transparent 54%)}
+:root[data-nm-theme=dark] .nm-swatch span:not([data-empty=true]){filter:invert(93%) hue-rotate(180deg)}
+@media(max-width:355px){
+ .nm-quick .nm-swatches button.nm-swatch{min-width:28px;padding-inline:2px}
+ .nm-quick[data-menu=palette]>button{min-width:29px;padding-inline:3px}
+}
+.excalidraw .popover .context-menu .context-menu-item{min-width:0;width:auto;gap:0}
+.excalidraw .context-menu .context-menu-item__label{padding:0;white-space:nowrap}
+.excalidraw .App-mobile-menu .panelColumn{max-height:55dvh;overflow-y:auto}
+:root[data-nm-quick] .App-toolbar-content>button[aria-label="复制"],
+:root[data-nm-quick] .App-toolbar-content>button[aria-label="删除"]{display:none!important}
+body:has(.excalidraw .App-toolbar-content):has([data-testid="toolbar-selection"]:checked) .nm-notebook[data-focus=false]{
+  bottom:calc(17px + env(safe-area-inset-bottom));left:calc(50% - 16px);transform:translateX(-50%);
+  height:42px;max-width:calc(100vw - 149px);padding:0 2px;background:transparent;border:0;box-shadow:none;right:auto;
+  overflow-x:auto;scrollbar-width:none;touch-action:pan-x;overscroll-behavior:contain;
+}
+body:has(.excalidraw .App-toolbar-content):has([data-testid="toolbar-selection"]:checked) :is(.nm-sync-status[data-alert=true],.nm-tip){bottom:calc(73px + env(safe-area-inset-bottom))}
+@media(max-width:520px){
+  body:has(.App-toolbar-content) .nm-notebook[data-focus=false]>button{flex:none;min-width:38px;min-height:38px;padding:4px;margin:0}
+  body:has(.App-toolbar-content) .nm-notebook i,body:has(.App-toolbar-content) .nm-open b{display:none}
+  body:has(.App-toolbar-content) .nm-notebook[data-focus=false] .nm-state{font-size:11px;gap:4px}
+}
+@media(max-width:404px){
+  body:has(.App-toolbar-content) .nm-notebook[data-focus=false]>button{min-width:34px}
+}
+
+body:has(.nm-write) :is(.nm-quick,.nm-node-add){display:none!important}
+:root[data-nm-quick] .selected-shape-actions .panelColumn button:is([aria-label="复制"],[aria-label="删除"]){display:none}
+.excalidraw .context-menu .context-menu-item__label{min-width:0!important}
+@media(max-width:365px){
+  body:has(.App-toolbar-content) .nm-notebook[data-focus=false] .nm-state{font-size:0;min-width:22px;gap:0}
+  body:has(.App-toolbar-content) .nm-notebook[data-focus=false]>button:not(.nm-state){min-width:32px}
+}

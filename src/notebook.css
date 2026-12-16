@@ -103,7 +103,7 @@
   .nm-book{margin:auto auto max(10px,env(safe-area-inset-bottom));border-radius:20px}
   .nm-book-inner{max-height:calc(100dvh - 32px);padding:12px}
   .nm-cloud-panel{width:calc(100vw - 24px);padding:17px}
-  :root:has(.excalidraw-wysiwyg,.nm-table-inline,.inline-rich-editor,.App-menu__left .panelColumn,.excalidraw .dropdown-menu) .nm-notebook{display:none}
+  :root:has(.excalidraw-wysiwyg,.nm-table-inline,.inline-rich-editor,.App-menu__left .panelColumn,.App-mobile-menu .panelColumn,.excalidraw .dropdown-menu) .nm-notebook{display:none}
 }
 @media(max-width:420px){.nm-notebook .nm-open b,.nm-notebook i{display:none}.nm-templates button{padding:10px}.nm-notebook .nm-open{padding:0 8px}}
 @media(max-width:355px){.nm-notebook .nm-state{font-size:0;gap:0;min-width:24px}}
@@ -148,11 +148,11 @@ body:has(.nm-table-inline) .excalidraw .HintViewer{display:none}
 
 
 .nm-notebook .nm-write{display:flex;align-items:center}
-body:has(.nm-write:is([data-tool=freedraw],[data-tool=eraser])) .excalidraw :is(.Island.App-toolbar,.HintViewer,.App-bottom-bar,.layer-ui__wrapper__footer,.footer-center,[data-testid=button-undo],[data-testid=button-redo]){
+body:has(.nm-write) .excalidraw :is(.Island.App-toolbar,.HintViewer,.App-bottom-bar,.layer-ui__wrapper__footer,.footer-center,[data-testid=button-undo],[data-testid=button-redo]){
   visibility:hidden;pointer-events:none
 }
-body:has(.nm-write:is([data-tool=freedraw],[data-tool=eraser])) .nm-notebook{left:50%;right:auto;transform:translateX(-50%);bottom:calc(11px + env(safe-area-inset-bottom))}
-body:has(.nm-write:is([data-tool=freedraw],[data-tool=eraser])) :is(.nm-tip,.nm-sync-status[data-alert=true]){bottom:calc(72px + env(safe-area-inset-bottom))}
+body:has(.nm-write) .nm-notebook{left:50%;right:auto;transform:translateX(-50%);bottom:calc(11px + env(safe-area-inset-bottom))}
+body:has(.nm-write) :is(.nm-tip,.nm-sync-status[data-alert=true]){bottom:calc(72px + env(safe-area-inset-bottom))}
 
 .nm-node-add{
   position:fixed;top:0;left:0;z-index:12;width:40px;height:40px;display:grid;place-items:center;
@@ -173,3 +173,10 @@ body:has(.inline-rich-editor,.nm-table-inline,.nm-cloud-panel,.canvas-name-modal
   :root:has(.excalidraw-wysiwyg,.nm-table-inline,.inline-rich-editor,.excalidraw .dropdown-menu) .nm-notebook[data-focus=true]{display:none}
 }
 @media(max-width:360px){.nm-notebook[data-focus=true] .nm-write i{display:none}}
+
+.nm-templates button[aria-label="单条待办"]{grid-column:1/-1;flex-direction:row;align-items:center;gap:8px}
+.nm-templates button[aria-label="单条待办"] svg{margin:0;color:var(--nm-accent)}
+.nm-templates button[aria-label="单条待办"] small{margin-left:auto}
+body:has(.App-mobile-menu .panelColumn) :is(.nm-notebook,.nm-tip,.nm-sync-status,.nm-pen-popover,.nm-node-add){display:none!important}
+body:has(.nm-write) .excalidraw .App-toolbar-content{visibility:hidden}
+.nm-cloud-panel,.nm-book,.canvas-name-modal{overscroll-behavior:contain}

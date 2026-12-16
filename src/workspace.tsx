@@ -14,6 +14,8 @@ import {sceneBaseline,sceneSignature as signature,mergeIndependent,prepareUpload
 import {storedAccess,rememberAccess,forgetAccess} from './session.mjs';
 import './workspace.css';
 import {Notebook} from './notebook';
+import {QuickBar} from './quick-bar';
+import {ToolLayout} from './tool-layout';
 
 type Drawing={elements:any[];appState:any;files:BinaryFiles};
 type Canvas={id:string;name:string;revision:number};
@@ -170,15 +172,12 @@ export default function Workspace() {
       {connected&&<button disabled={working} onClick={()=>void logout()}>退出云端登录</button>}
     </aside>}
     {dialog && <div className="canvas-name-modal"><form onSubmit={e=>{e.preventDefault();void submitName();}}><h2>{dialog==='new'?'新建画布':'重命名画布'}</h2><label>画布名称<input autoFocus maxLength={80} value={name} onChange={e=>setName(e.target.value)}/></label><div><button disabled={working || !name.trim()} type="submit">保存</button><button type="button" disabled={working} onClick={()=>setDialog(null)}>取消</button></div></form></div>}
-    {ready && <Board key={canvasId} ref={board} id={canvasId} name={selected?.name || '我的画布'} connected={connected} authEpoch={authEpoch} onAuthLost={authLost} locked={working} notebook={{list:canvases,message,onSwitch:switchCanvas,onCloud:()=>setPanel(true),onSync:()=>void board.current?.overwrite(),onNew:()=>{setName('');setDialog('new');}}} menu={<MainMenu>
-      <MainMenu.ItemCustom><label className="nm-canvas-picker">画布<select aria-label="画布列表" value={canvasId} disabled={!connected || working} onChange={e=>void switchCanvas(e.target.value)}>{canvases.length?canvases.map(c=><option key={c.id} value={c.id}>{c.name}</option>):<option value={canvasId}>我的画布（本地）</option>}</select></label></MainMenu.ItemCustom>
-      <MainMenu.Item disabled={!connected||working} onSelect={()=>{setName('');setDialog('new');}}>新建画布</MainMenu.Item>
-      <MainMenu.Item disabled={!connected||working} onSelect={()=>{setName(selected?.name||'我的画布');setDialog('rename');}}>重命名画布</MainMenu.Item>
+    {ready && <Board key={canvasId} ref={board} id={canvasId} name={selected?.name || '我的画布'} connected={connected} authEpoch={authEpoch} onAuthLost={authLost} locked={working} notebook={{list:canvases,message,onSwitch:switchCanvas,onCloud:()=>setPanel(true),onSync:()=>void board.current?.overwrite(),onNew:()=>{setName('');setDialog('new');},onRename:()=>{setName(selected?.name||'我的画布');setDialog('rename');}}} menu={<MainMenu>
+      <MainMenu.Item onSelect={()=>window.dispatchEvent(new Event('nm-boards'))}>画布管理</MainMenu.Item>
       <MainMenu.Separator/>
       <MainMenu.Item onSelect={()=>void board.current?.exportDrawing()}>导出备份</MainMenu.Item>
       <MainMenu.Item onSelect={()=>void board.current?.exportPNG()}>导出 PNG</MainMenu.Item>
       <MainMenu.DefaultItems.LoadScene/><MainMenu.Item onSelect={()=>board.current?.fitContents()}>定位全部内容</MainMenu.Item>
-      <MainMenu.Item onSelect={()=>setPanel(true)}>云端与共享</MainMenu.Item>
       {nativeBridge&&<MainMenu.Item onSelect={()=>nativeBridge.postMessage(JSON.stringify({type:'appMenu'}))}>应用菜单 / 检查更新</MainMenu.Item>}
       <MainMenu.DefaultItems.ToggleTheme/>
       <MainMenu.DefaultItems.ChangeCanvasBackground/>
@@ -461,6 +460,8 @@ const Board=forwardRef<BoardHandle,{id:string;name:string;connected:boolean;auth
   useEffect(()=>()=>{if(selectionTimer.current)clearTimeout(selectionTimer.current);},[]);
   const toolbar=<div className="nm-canvas-tools"><TableTools api={apiReady} selection={tableSelection} onStatus={status}/><LassoTools api={apiReady}/></div>;
   return <>
+    <ToolLayout api={apiReady}/>
+    {apiReady&&!locked&&!loading&&<QuickBar api={apiReady}/>}
     <DeviceInput api={apiReady}/>
     <HandwritingEraser api={apiReady}/>
     {toolHost&&createPortal(toolbar,toolHost)}

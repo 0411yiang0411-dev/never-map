@@ -1,0 +1,76 @@
+/* Keep the native label/input pairs and plugin buttons in their original
+   React trees. Flatten only the plugin wrapper for flex ordering. */
+.excalidraw .App-toolbar>.Stack[data-nm-layout]{
+  overflow-x:auto;overscroll-behavior-x:contain;white-space:nowrap;
+  scroll-padding-right:46px;touch-action:pan-x;scrollbar-width:none;isolation:isolate;
+}
+.excalidraw .App-toolbar>.Stack[data-nm-layout]>.nm-canvas-tools{display:contents}
+.excalidraw .App-toolbar>.Stack[data-nm-layout]>.App-toolbar__divider,
+.excalidraw .App-toolbar>.Stack[data-nm-layout] [data-nm-hidden]{display:none!important}
+.excalidraw .App-toolbar>.Stack[data-nm-layout] [data-nm-tool]{order:var(--nm-tool-position)!important;flex-shrink:0}
+.excalidraw .App-toolbar>.Stack[data-nm-layout]>.nm-canvas-tools>button:not([data-nm-tool]){order:12}
+.excalidraw .App-toolbar>.Stack[data-nm-layout]>.ToolIcon:not([data-nm-tool]){order:14}
+.excalidraw .App-toolbar>.Stack[data-nm-layout]>.ToolIcon__lock{order:15}
+.excalidraw .App-toolbar>.Stack[data-nm-layout]>.App-toolbar__extra-tools-trigger{order:18}
+.excalidraw .App-toolbar>.Stack[data-nm-layout]>.nm-tool-customize{
+  order:20;position:sticky;right:0;z-index:2;
+  display:grid;place-items:center;align-self:center;flex:0 0 38px;
+  width:38px;height:36px;padding:0;color:var(--nm-ink);
+  background:var(--island-bg-color,var(--nm-sheet));border:none;
+  box-shadow:-4px 0 0 var(--island-bg-color,var(--nm-sheet)),-5px 0 0 var(--nm-rule);
+  border-radius:0 8px 8px 0;margin-left:6px;
+}
+.excalidraw .App-toolbar>.Stack[data-nm-layout]>.nm-tool-customize:hover,
+.excalidraw .App-toolbar>.Stack[data-nm-layout]>.nm-tool-customize[aria-expanded=true]{background:var(--nm-selected);color:var(--nm-accent)}
+.excalidraw .App-toolbar--mobile>.Stack[data-nm-layout] label[data-nm-tool],
+.excalidraw .App-toolbar--mobile>.Stack[data-nm-layout] label[data-nm-tool] .ToolIcon__icon{min-width:36px}
+.nm-tool-dialog{
+  color:var(--nm-ink);background:var(--nm-sheet);padding:0;
+  width:min(432px,calc(100vw - 24px));max-width:none;max-height:none;
+  border:1px solid var(--nm-rule);border-radius:18px;
+  font:14px/1.45 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;
+  box-shadow:0 15px 70px #17112f30;overflow:hidden;
+}
+.nm-tool-dialog::backdrop{background:#15153347}
+.nm-tool-body{display:flex;flex-direction:column;max-height:calc(100vh - 36px);max-height:calc(100dvh - 36px);padding:10px 16px}
+.nm-tool-dialog button,.nm-tool-customize{-webkit-tap-highlight-color:transparent}
+.nm-tool-dialog button,.nm-tool-head,.nm-tool-foot,.nm-tool-dialog li,.nm-tool-label{
+  display:flex;align-items:center;gap:6px;
+}
+.nm-tool-head,.nm-tool-foot{justify-content:space-between;flex:none}
+.nm-tool-head h2{font-size:17px;margin:0;font-weight:650}
+.nm-tool-body>p{color:var(--nm-muted);font-size:12px;margin:0 0 10px}
+.nm-tool-dialog button{
+  font:inherit;color:inherit;min-width:40px;min-height:40px;padding:6px;
+  background:transparent;border:none;border-radius:9px;justify-content:center;
+  touch-action:manipulation;cursor:pointer;flex-shrink:0;
+}
+.nm-tool-dialog button:disabled{opacity:.22;cursor:default}
+.nm-tool-dialog svg{flex:none}
+.nm-tool-dialog button:focus-visible,.nm-tool-customize:focus-visible{
+  outline:2px solid var(--nm-accent);outline-offset:-2px;
+}
+.nm-tool-scroll{overflow:auto;overscroll-behavior:contain;min-height:0;scrollbar-width:thin}
+.nm-tool-dialog ol{list-style:none;padding:0;margin:0}
+.nm-tool-dialog li{border-top:1px solid var(--nm-rule);gap:3px;padding:2px 0}
+.nm-tool-dialog .nm-tool-label{flex:1;gap:10px;padding-left:5px;justify-content:flex-start;text-align:start}
+.nm-tool-dialog [data-hidden=true] .nm-tool-label small{color:var(--nm-accent)}
+.nm-tool-label strong{min-width:34px;font-weight:550}
+.nm-tool-dialog small,.nm-tool-dialog kbd{font-size:12px;color:var(--nm-muted)}
+.nm-tool-dialog kbd{background:var(--nm-tint);padding:2px 5px;border-radius:4px;margin-right:10px}
+.nm-tool-dialog .nm-tool-visibility{color:var(--nm-accent);background:var(--nm-selected)}
+.nm-tool-dialog [data-hidden=true] .nm-tool-visibility{background:var(--nm-tint);color:var(--nm-muted)}
+.nm-tool-dialog [data-hidden=true] .nm-tool-label{color:var(--nm-muted)}
+.nm-tool-foot{border-top:1px solid var(--nm-rule);padding-top:9px}
+.nm-tool-foot .nm-tool-done{background:#5751c5;color:white;padding:8px 20px}
+@media(hover:hover){
+  .nm-tool-dialog button:not(:disabled):hover{background:var(--nm-selected);color:var(--nm-accent)}
+  .nm-tool-dialog .nm-tool-done:hover:not(:disabled){background:#443da7;color:white}
+}
+@media(max-width:480px){
+  .nm-tool-dialog{margin:auto auto max(8px,env(safe-area-inset-bottom))}
+  .nm-tool-body{padding:8px 12px;max-height:calc(100dvh - 32px - env(safe-area-inset-bottom))}
+  .nm-tool-dialog .nm-tool-label{gap:6px}
+  .nm-tool-dialog kbd{display:none}
+}
+@media(max-height:360px){.nm-tool-body>p{display:none}.nm-tool-body{padding:3px 12px}}

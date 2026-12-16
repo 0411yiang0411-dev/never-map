@@ -17,7 +17,7 @@ export function SideTextTools({api,selection,onStatus}:{api:ExcalidrawImperative
   const editor=useRef<Handle|null>(null);
   const source:any=api && selection?api.getSceneElements().find(e=>e.id===selection.id):null;
   useEffect(()=>{
-    const find=()=>setTarget(previous=>{const next=document.querySelector('.excalidraw .selected-shape-actions .panelColumn');return previous===next?previous:next;});
+    const find=()=>setTarget(previous=>{const next=document.querySelector('.excalidraw .selected-shape-actions .panelColumn,.excalidraw .App-mobile-menu .panelColumn');return previous===next?previous:next;});
     find();const observer=new MutationObserver(find);observer.observe(document.body,{childList:true,subtree:true});return()=>observer.disconnect();
   },[]);
   function start(command?:string,point?:{x:number;y:number}) {

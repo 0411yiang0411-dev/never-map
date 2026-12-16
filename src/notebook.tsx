@@ -45,7 +45,7 @@ function WritingTools({api}:{api:Editor}){
 const templates=[
   ['plan','今日计划','三项待办和随手记'],['map','思维导图','一个主题和三个分支'],
   ['paper','横线笔记','留出连续书写空间'],['journal','每日手帐','心情、记录和期待'],
-  ['task','单条待办','点方框即可勾选'],['branch','添加分支','先选中矩形节点']
+  ['task','单条待办','点方框即可勾选']
 ];
 function Preview({type}:{type:string}){
   const map=type==='map'||type==='branch';
@@ -61,9 +61,9 @@ function Preview({type}:{type:string}){
   </svg>;
 }
 type Tab='画布'|'查找'|'待办'|'插入';
-type Props={api:Editor|null;id:string;name:string;list:{id:string;name:string}[];message:string;connected:boolean;locked:boolean;align:ReactNode;onSwitch:(id:string)=>void;onCloud:()=>void;onSync:()=>void;onNew:()=>void};
+type Props={api:Editor|null;id:string;name:string;list:{id:string;name:string}[];message:string;connected:boolean;locked:boolean;align:ReactNode;onSwitch:(id:string)=>void;onCloud:()=>void;onSync:()=>void;onNew:()=>void;onRename:()=>void};
 function pins():string[]{try{const ids=JSON.parse(localStorage.getItem('nm-pins')||'[]');return Array.isArray(ids)?ids:[];}catch{return [];}}
-export function Notebook({api,id,name,list,message,connected,locked,align,onSwitch,onCloud,onSync,onNew}:Props){
+export function Notebook({api,id,name,list,message,connected,locked,align,onSwitch,onCloud,onSync,onNew,onRename}:Props){
   const dialog=useRef<HTMLDialogElement>(null);
   const [tab,setTab]=useState<Tab|null>(null),[query,setQuery]=useState(''),[pinned,setPinned]=useState(pins);
   const [rows,setRows]=useState<ReturnType<typeof searchRows>>([]),[error,setError]=useState(''),[saving,setSaving]=useState(false);
@@ -88,6 +88,12 @@ export function Notebook({api,id,name,list,message,connected,locked,align,onSwit
     setTip('');setTab(t);setQuery('');setLimit(50);setError('');
     if(t==='查找'||t==='待办')setRows(searchRows(api.getSceneElements()));
   };
+  useEffect(()=>{
+    const boards=()=>open('画布');
+    const branch=()=>insert('branch');
+    window.addEventListener('nm-boards',boards);window.addEventListener('nm-branch',branch);
+    return()=>{window.removeEventListener('nm-boards',boards);window.removeEventListener('nm-branch',branch);};
+  });
   const focusEditor=()=>document.querySelector<HTMLElement>('.canvas .excalidraw')?.focus({preventScroll:true});
   const hide=()=>{dialog.current?.close();setTab(null);focusEditor();};
   useEffect(()=>{
@@ -151,8 +157,7 @@ export function Notebook({api,id,name,list,message,connected,locked,align,onSwit
   return <>
     {api&&!locked&&!tab&&<CardTools api={api} add={()=>insert('branch')}/>}
     <div className="nm-notebook" data-focus={focus} data-state={state} role="group" aria-label="笔记工具">
-      <button className="nm-open" title={name+' · 画布、查找和待办'} aria-label="画布与笔记" onClick={()=>open('画布')}><Icon name="pages"/><b>{name}</b></button>
-      <button title="查找画布内容 (Ctrl / ⌘ K)" aria-label="查找画布内容" onClick={()=>open('查找')}><Icon name="search"/></button>
+      <button className="nm-open" title={name+' · 画布、查找 (Ctrl / ⌘ K) 和待办'} aria-label="画布与笔记" onClick={()=>open('画布')}><Icon name="pages"/><b>{name}</b></button>
       <button className="nm-add" title="插入计划、导图、手帐或笔记" aria-label="插入模板" onClick={()=>open('插入')}><Icon name="plus"/></button>
       <i/>{align}
       <button className="nm-touch-mode" aria-label="手指编辑" title="手指编辑" aria-pressed={touchEdit} onClick={()=>{
@@ -167,10 +172,10 @@ export function Notebook({api,id,name,list,message,connected,locked,align,onSwit
       <button title={focus?'退出专注':'专注书写'} aria-label="专注书写" aria-pressed={focus} onClick={()=>{setFocus(!focus);setTip(focus?'':'专注书写 · 再点一次退出');}}><Icon name="focus"/></button>
       <i/>
       <button className="nm-state" title={message+' · 查看云端与共享'} aria-label={'云端与共享，'+label} onClick={onCloud}><span/>{label}</button>
-      <button className="nm-sync-button" disabled={locked} title={connected?'立即以本机版本覆盖云端':'连接云端'} aria-label={connected?'同步：以本机内容覆盖云端':'连接云端'} onClick={connected?onSync:onCloud}><Icon name="sync"/></button>
+      {connected&&<button className="nm-sync-button" disabled={locked} title="立即以本机版本覆盖云端" aria-label="同步：以本机内容覆盖云端" onClick={onSync}><Icon name="sync"/></button>}
     </div>
     {tip&&online&&!warning&&<span className="nm-tip" role="status">{tip}</span>}
-    <button className="nm-sync-status" role="status" data-alert={warning||!online} title={message} onClick={onCloud}>{online?message:'离线编辑中，联网后自动同步'}</button>
+    <button className="nm-sync-status" role="status" data-alert={warning||!online} title={message} onClick={onCloud}>{online?message:connected?'离线编辑中，联网后自动同步':'离线编辑中，内容保存在本机'}</button>
     <dialog className="nm-book" aria-label="画布与笔记" ref={dialog} onCancel={e=>{e.preventDefault();hide();}} onClick={e=>{if(e.target===e.currentTarget)hide();}} onKeyDown={e=>e.stopPropagation()}>
       <div className="nm-book-inner">
         <div className="nm-book-top">
@@ -201,13 +206,13 @@ export function Notebook({api,id,name,list,message,connected,locked,align,onSwit
             {!found.length&&<p>{query?'没有匹配的内容':tab==='待办'?'添加待办，或选中文字并使用「待办勾选」。':'本页还没有可查找的文字。'}</p>}
           </>}
           {tab==='插入'&&<div className="nm-templates">{templates.map(([type,title,desc])=>
-            <button key={type} aria-label={title} disabled={!api||locked||(type==='branch'&&!selectedNode(api))} onClick={()=>insert(type)}>
-              {type==='task'||type==='branch'?null:<Preview type={type}/>}
+            <button key={type} aria-label={title} disabled={!api||locked} onClick={()=>insert(type)}>
+              {type==='task'?<Icon name="tick"/>:<Preview type={type}/>}
               <strong>{title}</strong><small>{desc}</small>
             </button>)}</div>}
         </div>
         <div className="nm-book-actions">
-          {tab==='画布'&&<><button onClick={()=>{hide();onCloud();}}><Icon name="cloud"/>{connected?'云端与共享':'登录云端'}</button>
+          {tab==='画布'&&<><button disabled={!connected||locked} onClick={()=>{hide();onRename();}}><Icon name="pen"/>重命名画布</button>
           <button className="nm-primary" disabled={!connected||locked} onClick={()=>{hide();onNew();}}><Icon name="plus"/>新建画布</button></>}
           {tab==='待办'&&<button className="nm-primary" disabled={locked} onClick={()=>insert('task')}><Icon name="plus"/>添加待办</button>}
           {tab==='插入'&&<small>插入本页空白处，可直接编辑或撤销。</small>}

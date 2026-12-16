@@ -93,7 +93,6 @@ export function TableTools({api,selection,onStatus}:{api:ExcalidrawImperativeAPI
   },[api,onStatus]);
   return <>
     <button className="nm-table-tool" aria-label="插入表格" title="插入表格" disabled={!api} onClick={async()=>{if(!api)return;try{const table=normalizeTable({cells:Array.from({length:4},()=>Array(3).fill('')),header:true});const created=await writeTable(api,null,table);if(created.width*api.getAppState().zoom.value>api.getAppState().width-36)api.scrollToContent(created,{fitToContent:true,maxZoom:1,animate:false});setEditing({source:created,table});}catch(error){onStatus((error as Error).message);}}}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16"/></svg></button>
-    {source && !editing && <button onClick={()=>setEditing({source,table:normalizeTable(source.customData.richTable)})}>编辑表格</button>}
     {editing && api && <InlineTable key={editing.source.id} initial={editing.table} source={editing.source} api={api} onClose={()=>setEditing(null)} onStatus={onStatus}/>}
   </>;
 }
