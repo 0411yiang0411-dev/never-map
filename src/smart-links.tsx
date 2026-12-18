@@ -69,6 +69,15 @@ function trackLinks(api:Editor){
       drops.clear();
       apply(api,{moved,drops:pending});
     }
+    else if(finishing&&!active){
+      // A native pointer-up may recalculate focus and nudge an attached
+      // endpoint even when the user only selected the line. Restore both
+      // ports after native binding, without interfering with endpoint drops.
+      const id=api.getAppState().selectedLinearElement?.elementId;
+      if(id&&api.getSceneElements().some(e=>e.id===id&&e.customData?.nmLink)){
+        apply(api,{only:new Set([id])});
+      }
+    }
     if(finishing&&!active){baseline=undefined;finishing=false;}
   }
   function schedule(){if(!frame)frame=requestAnimationFrame(flush);}

@@ -1,3 +1,4 @@
+import {repairMapCaptions} from './map-captions.mjs';
 import {SmartLinks} from './smart-links';
 import {LinkLabel} from './link-label';
 import {LinkMagnets} from './link-magnets';
@@ -356,6 +357,8 @@ const Board=forwardRef<BoardHandle,{id:string;name:string;connected:boolean;auth
   function fitFirstContent(){if(!fitDone.current&&latest.current.elements.some(e=>!e.isDeleted))requestAnimationFrame(()=>{if(mounted.current)fitContents();});}
   useEffect(()=>{if(apiReady)fitFirstContent();},[apiReady]);
   function show(drawing:Drawing) {
+    const elements=repairMapCaptions(drawing.elements);
+    if(elements!==drawing.elements)drawing={...drawing,elements};
     latest.current=drawing;
     sceneGate.current.reset(drawing.elements,drawing.appState.viewBackgroundColor+'|'+(drawing.appState.theme||'light'));
     if(api.current) {api.current.addFiles(Object.values(drawing.files));api.current.updateScene({elements:drawing.elements,appState:drawing.appState,captureUpdate:CaptureUpdateAction.NEVER});}

@@ -11,7 +11,7 @@ const text = (x,y,content,fontSize=18,strokeColor=ink)=>({
 });
 function edge(a,b){
   const x=a.x+a.width+6,y=a.y+a.height/2,dx=b.x-x-6,dy=b.y+b.height/2-y;
-  return {type:'arrow',x,y,points:[[0,0],[dx,dy]],width:Math.abs(dx),height:Math.abs(dy),
+  return {type:'arrow',customData:{nmMapLink:true},x,y,points:[[0,0],[dx,dy]],width:Math.abs(dx),height:Math.abs(dy),
     start:{id:a.id},end:{id:b.id},strokeColor:'#7971c6',roughness:0,strokeWidth:2,
     startArrowhead:null,endArrowhead:'arrow'};
 }

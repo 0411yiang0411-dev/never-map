@@ -102,7 +102,7 @@ test('manual four-side drops override automatic ports and stick after the nodes 
   }
 });
 
-test('releasing one end preserves its world point; releasing both removes only link metadata',()=>{
+test('releasing one end preserves its world point; releasing both keeps a two-handle route',()=>{
   const base=update(scene(),{mode:'square'});
   const userPosition=withPatch(base,'link',{x:160,y:144,angle:0,points:[[0,0],[236,-114]]});
   const half=update(userPosition,drop({start:null}));
@@ -113,10 +113,10 @@ test('releasing one end preserves its world point; releasing both removes only l
   stable(half);
   const free=update(half,drop({end:null}));
   assert.equal(pick(free).endBinding,null);
-  assert.deepEqual(pick(free).customData,{keep:'metadata'});
-  assert.deepEqual(pick(free).points,pick(half).points);
+  assert.deepEqual(pick(free).customData,{keep:'metadata',nmLink:{start:null,end:null,mode:'square'}});
+  assert.deepEqual(linkEnds(pick(free)),linkEnds(pick(half)));
   assert.deepEqual(refs(free,'b'),[]);
-  assert.equal(isSmartCandidate(pick(free)),false);
+  assert.equal(isSmartCandidate(pick(free)),true);
   stable(free);
 });
 

@@ -70,7 +70,10 @@ export function linkChanges(elements,{mode='smooth',force=false,only,drops=new M
       for(const id of targets)if(id)reverse(id,e,true);
     }
     const style=!force&&old?.mode||mode;
-    const info=start||end?{start,end,mode:style}:null;
+    // Moving the last attached end to empty canvas must not turn generated
+    // bends back into manually editable vertices.
+    const freeRoute=old&&(drop||(!old.start&&!old.end));
+    const info=start||end||freeRoute?{start,end,mode:style}:null;
     if(JSON.stringify(old)!==JSON.stringify(info)){
       patch.customData={...e.customData};
       if(info)patch.customData.nmLink=info;
