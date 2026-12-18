@@ -4,10 +4,63 @@ export function touchView(previous,current,view,allowZoom=true){
   if(allowZoom&&previous.length>=2&&current.length>=2){const distance=p=>Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y);const before=distance(previous);if(before>2)zoom=Math.max(.1,Math.min(30,view.zoom*distance(current)/before));}
   return {zoom,scrollX:view.scrollX+(b.x-view.offsetLeft)/zoom-(a.x-view.offsetLeft)/view.zoom,scrollY:view.scrollY+(b.y-view.offsetTop)/zoom-(a.y-view.offsetTop)/view.zoom};
 }
+const pinchSlop=span=>Math.max(4,span*.03);
 export function createTouchGesture(points,view){return {points:points.map(p=>({...p})),view:{...view},pinching:false};}
 export function updateTouchGesture(gesture,current){
-  if(current.length>=2&&gesture.points.length>=2){const distance=p=>Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y);const initial=distance(gesture.points);if(Math.abs(distance(current)-initial)>=Math.max(4,initial*.03))gesture.pinching=true;}
+  if(current.length>=2&&gesture.points.length>=2){const distance=p=>Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y);const initial=distance(gesture.points);if(Math.abs(distance(current)-initial)>=pinchSlop(initial))gesture.pinching=true;}
   return touchView(gesture.points,current,gesture.view,gesture.pinching);
+}
+
+export function tabletTouch({userAgent,platform,maxTouchPoints},screen){
+  return /iPad|Android(?!.*\bMobile\b)/i.test(userAgent)||
+    platform==='MacIntel'&&maxTouchPoints>1||Math.min(screen.width,screen.height)>=600;
+}
+
+// A two-finger tap only commits once both original contacts are up. Any
+// travel, pinch, third contact or interruption invalidates the entire pair.
+export function twoFingerTap(){
+  const points=new Map();
+  let joinedAt=0,releasedAt=null,span=0;
+  const distance=()=>{
+    const [a,b]=points.values();
+    return Math.hypot(a.x-b.x,a.y-b.y);
+  };
+  const cancel=()=>{points.clear();releasedAt=null;span=0;};
+  const down=event=>{
+    if(event.pointerType!=='touch'||event.button!==0||points.size>1||releasedAt!==null)return cancel();
+    if(!points.size){
+      if(!event.isPrimary)return;
+      joinedAt=event.timeStamp;
+    }else if(event.isPrimary||event.timeStamp-joinedAt>130)return cancel();
+    const {clientX:x,clientY:y}=event;
+    points.set(event.pointerId,{x,y,startX:x,startY:y});
+    if(points.size===2){
+      span=distance();
+      if(span<16)cancel();
+    }
+  };
+  const move=event=>{
+    const p=points.get(event.pointerId);
+    if(!p)return;
+    if(event.timeStamp-joinedAt>320||releasedAt!==null&&event.timeStamp-releasedAt>130)return cancel();
+    const moved=sample=>{
+      p.x=sample.clientX;p.y=sample.clientY;
+      return Math.hypot(p.x-p.startX,p.y-p.startY)>=5||
+        points.size===2&&Math.abs(distance()-span)>=pinchSlop(span);
+    };
+    // Even a quick swipe that returns to the starting point is not a tap.
+    if(event.getCoalescedEvents?.().some(moved)||moved(event))cancel();
+  };
+  const up=event=>{
+    if(event.type!=='pointerup'){cancel();return false;}
+    move(event);
+    if(!points.delete(event.pointerId))return false;
+    if(points.size){releasedAt=event.timeStamp;return false;}
+    const success=releasedAt!==null;
+    cancel();
+    return success;
+  };
+  return {down,move,up,cancel,get pending(){return points.size>0;}};
 }
 export function useRawPen(tool,button){return tool==='freedraw'&&button===0;}
 // Only quantize samples as they enter a new local stroke. Rounding the

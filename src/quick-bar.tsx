@@ -8,6 +8,7 @@ import {primaryActions,placeQuickBar} from './quick-layout.mjs';
 import './quick-bar.css';
 
 const commands:Record<string,[string,string]>={
+  label:['标注','M2 14h3m14 0h3M7 8V5h10v3m-5-3v14m-3 0h6'],
   edit:['编辑','M14 5l5 5M4 21l5-1L21 8a2 2 0 0 0 0-3l-2-2a2 2 0 0 0-3 0L5 15Z'],
   style:['样式','M12 3a9 9 0 1 0 0 18c1.7 0 2-1.5 1-2.7s-.5-3 1.4-3H17a5 5 0 0 0 5-5C22 6 17 3 12 3Zm-5 9h.5M10 8h.5m4.5 0h.5m2 3h.5'],
   duplicate:['复制','M9 9h11v12H9zM15 6V3H3v12h3'],
@@ -264,6 +265,7 @@ export function QuickBar({api}:{api:Editor}){
     }
     if(alignment.includes(key)){align(key);return;}
     setMenu('main');
+    if(key==='label'){window.dispatchEvent(new Event('nm-link-label'));return;}
     if(key==='branch'){window.dispatchEvent(new Event('nm-branch'));return;}
     if(key==='extra'&&savedContext.current){
       showingExtras.current=true;

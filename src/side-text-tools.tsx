@@ -9,6 +9,7 @@ import {formatSelection} from './selection-format.mjs';
 import {TextPanel} from './text-panel';
 import './side-text-tools.css';
 import {placeContentCaret,placeTextareaCaret} from './text-caret';
+import {fitNativeEditor,keepEditorVisible} from './text-fit';
 
 type Native = {source:ExcalidrawTextElement; box:HTMLTextAreaElement};
 type Session = {source:any; anchor:any; blocks:any[]; start:number; end:number; point?:{x:number;y:number}; initialCommand?:string};
@@ -75,6 +76,21 @@ export function SideTextTools({api,selection,onStatus}:{api:ExcalidrawImperative
     return()=>{dispose();observer.disconnect();};
   },[api]);
 
+  const nativeBox = native?.box;
+  useLayoutEffect(()=>{
+    if (!api || !nativeBox) return;
+    // Cover unrelated elements under a temporary extra line, respecting
+    // the canvas or the bound shape's fill and the editor's theme filter.
+    const editing=api.getAppState().editingTextElement;
+    const id=editing?.type==='text' && editing.containerId;
+    const fill=id && api.getSceneElements().find(e=>e.id===id)?.backgroundColor;
+    const paper=fill && fill!=='transparent' ? fill : api.getAppState().viewBackgroundColor;
+    nativeBox.style.setProperty('--nm-edit-paper',paper);
+    const cleanup = fitNativeEditor(nativeBox);
+    const viewport = keepEditorVisible(api, nativeBox);
+    return () => { cleanup(); viewport(); nativeBox.style.removeProperty('--nm-edit-paper'); };
+  },[api,nativeBox]);
+
   function start(command:string){
     if(!api || !native || !native.box.isConnected)return;
     const {box,source}=native;
@@ -132,6 +148,16 @@ function InlineText({api,session,onDone,onStatus}:{api:ExcalidrawImperativeAPI;s
   const [frame]=useState(()=>richEditorFrame(session.anchor,session.anchor.containerId?
     api.getSceneElements().find(e=>e.id===session.anchor.containerId):null));
   const width=frame.width;
+  const note=session.anchor.customData?.richNote;
+  const inline=!note || !!note.inline;
+  const coveredId=useRef('');
+  const mask=()=>{
+    const canvas=document.querySelector<HTMLCanvasElement & {__nmRedrawTables?:()=>void}>('.excalidraw canvas.static');
+    const image=source.current;
+    if(!canvas || !element.current || !image?.customData?.richNote || canvas.dataset.nmEditingNote===image.id)return;
+    coveredId.current=canvas.dataset.nmEditingNote=image.id;
+    canvas.__nmRedrawTables?.();
+  };
   const [style,setStyle]=useState(()=>noteStyle(session.anchor));
   const latestStyle=useRef(style);
   const [active,setActive]=useState<string[]>([]);
@@ -146,7 +172,8 @@ function InlineText({api,session,onDone,onStatus}:{api:ExcalidrawImperativeAPI;s
       const blocks=readHTML(element.current!.innerHTML);
       if(blocks.flatMap(b=>b.runs || []).reduce((n,r)=>n+r.text.length,0)>3000)throw new Error('文字过长，请拆分为多段');
       const appearance=latestStyle.current;
-      source.current=await writeNote(api,source.current,blocks,width,appearance.fontSize,true,appearance,frame);
+      source.current=await writeNote(api,source.current,blocks,width,appearance.fontSize,inline,appearance,frame);
+      mask();
       onStatus('文字格式已更新 · 约 5 秒同步云端');
     }catch(error){changed.current=true;onStatus((error as Error).message);}
     finally{busy.current=false;if(again.current){again.current=false;queue();}}
@@ -182,7 +209,9 @@ function InlineText({api,session,onDone,onStatus}:{api:ExcalidrawImperativeAPI;s
   }
   async function finish(){if(timer.current)clearTimeout(timer.current);while(busy.current)await new Promise(resolve=>setTimeout(resolve,25));await commit();if(!changed.current)onDone();}
   useLayoutEffect(()=>{
-    element.current!.innerHTML=modelHTML(session.blocks);element.current!.focus();
+    mask();
+    element.current!.innerHTML=modelHTML(session.blocks);element.current!.focus({preventScroll:true});
+    const viewport=keepEditorVisible(api,element.current!);
     let offset=0,startNode:Node|null=null,endNode:Node|null=null,startAt=0,endAt=0;
     for(const block of [...element.current!.children]){
       const textRoot=block.querySelector('input[type=checkbox]')?block.querySelector('span') || block:block;
@@ -206,14 +235,23 @@ function InlineText({api,session,onDone,onStatus}:{api:ExcalidrawImperativeAPI;s
     const outside=(event:PointerEvent)=>{const target=event.target as Element;if(element.current?.contains(target) || target.closest('.nm-format,.nm-dock-grip'))return;void finish();};
     document.addEventListener('pointerdown',outside,true);
     const warn=(event:BeforeUnloadEvent)=>{if(changed.current || busy.current){event.preventDefault();event.returnValue='';}};window.addEventListener('beforeunload',warn);
-    return()=>{cancelAnimationFrame(caretFrame);dispose();document.removeEventListener('selectionchange',selectionChanged);document.removeEventListener('pointerdown',outside,true);window.removeEventListener('beforeunload',warn);if(timer.current)clearTimeout(timer.current);};
+    return()=>{
+      viewport();
+      const canvas=document.querySelector<HTMLCanvasElement & {__nmRedrawTables?:()=>void}>('.excalidraw canvas.static');
+      if(canvas && coveredId.current && canvas.dataset.nmEditingNote===coveredId.current){
+        delete canvas.dataset.nmEditingNote;
+        canvas.__nmRedrawTables?.();
+      }
+      cancelAnimationFrame(caretFrame);dispose();document.removeEventListener('selectionchange',selectionChanged);document.removeEventListener('pointerdown',outside,true);window.removeEventListener('beforeunload',warn);if(timer.current)clearTimeout(timer.current);};
   },[]);
+  const minHeight=note?.minHeight ?? (note ? session.anchor.height : undefined);
+  const pivotY=(source.current?.height ?? session.anchor.height ?? 0) / 2;
   const root=document.querySelector('.excalidraw');
   const themeFilter=root && getComputedStyle(root).getPropertyValue('--theme-filter').trim();
   return <>
     <TextPanel style={style} active={active} change={change} command={format} finish={()=>void finish()}/>
     {createPortal(<div ref={element} className="inline-rich-editor" role="textbox" aria-label="画布文字编辑" aria-multiline="true" contentEditable suppressContentEditableWarning
-    style={{left:placement.left,top:placement.top,width,fontFamily:noteFont(style.fontFamily),textAlign:style.textAlign,fontSize:style.fontSize,color:style.color,background:api.getAppState().viewBackgroundColor,filter:themeFilter || undefined,transform:`scale(${placement.zoom}) rotate(${placement.angle}rad)`}}
+    style={{left:placement.left,top:placement.top,width,minHeight,padding:inline?0:12,fontFamily:noteFont(style.fontFamily),textAlign:style.textAlign,fontSize:style.fontSize,color:style.color,background:api.getAppState().viewBackgroundColor,filter:themeFilter || undefined,transform:`scale(${placement.zoom}) translate(${width/2}px,${pivotY}px) rotate(${placement.angle}rad) translate(${-width/2}px,${-pivotY}px)`}}
     onMouseUp={remember} onKeyUp={remember} onInput={()=>{remember();queue();}} onKeyDown={e=>{e.stopPropagation();if(e.key==='Escape'||(e.key==='Enter'&&(e.ctrlKey||e.metaKey)&&!e.nativeEvent.isComposing)){e.preventDefault();void finish();}}}
     onPointerDown={e=>e.stopPropagation()} onClick={e=>{const target=e.target as HTMLInputElement;if(target.matches('input[type=checkbox]')){target.toggleAttribute('checked',target.checked);queue();}}}
     onPaste={e=>{e.preventDefault();restore();document.execCommand('insertHTML',false,modelHTML(readHTML(escapeHTML(e.clipboardData.getData('text/plain')).replace(/\n/g,'<br>'))));queue();}}/>,document.body)}

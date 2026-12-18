@@ -19,7 +19,6 @@ export function useDockPanels(root:RefObject<HTMLDivElement|null>,panel:string|n
       }
       const b=dock.getBoundingClientRect();
       doc.dataset.nmShortRoom=String(room.bottom-room.top<214);
-      doc.dataset.nmShortTemplates=String(room.bottom-room.top<420);
       doc.dataset.nmCompactRoom=String(room.bottom-room.top<(innerWidth<540?345:275));
       const overlap=(dock.dataset.dockSide==='bottom'||dock.dataset.dockSide==='floating')&&dock.offsetWidth&&b.bottom>innerHeight-64&&
         (b.left<(document.querySelector('.excalidraw--mobile')?90:238)||b.right>innerWidth-65);

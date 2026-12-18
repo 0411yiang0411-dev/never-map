@@ -1,7 +1,8 @@
 import {useEffect,useRef,useState} from 'react';
+import {flushSync} from 'react-dom';
 import {CaptureUpdateAction,convertToExcalidrawElements} from '@excalidraw/excalidraw';
 import type {ExcalidrawImperativeAPI} from '@excalidraw/excalidraw/types';
-import {appendPointerEvent,inkCoordinate,createTouchGesture,updateTouchGesture,useRawPen} from './device-input.mjs';
+import {appendPointerEvent,inkCoordinate,createTouchGesture,updateTouchGesture,useRawPen,tabletTouch,twoFingerTap} from './device-input.mjs';
 import {penSettings} from './pen-pressure.mjs';
 import {createInkPreview} from './pen-ink.mjs';
 import {PenSettings} from './pen-settings';
@@ -75,6 +76,15 @@ export function DeviceInput({api}:{api:ExcalidrawImperativeAPI|null}){
     if(!api)return;
     const touches=new Map<number,{x:number;y:number}>(),palms=new Set<number>();
     const preview=createInkPreview();
+    const undoTap=twoFingerTap();
+    const permitsUndo=()=>{
+      const a=api.getAppState(),flags=document.documentElement.dataset;
+      return flags.nmTouch!=='edit'&&flags.nmPinPlacing!=='true'&&flags.nmTextResizing!=='true'&&flags.nmInking!=='true'&&
+        !a.viewModeEnabled&&!a.openDialog&&!a.openMenu&&!a.openSidebar&&!a.contextMenu&&!a.editingTextElement&&
+        !a.editingLinearElement&&!a.croppingElementId&&!a.selectedElementsAreBeingDragged&&!a.resizingElement&&
+        !a.newElement&&!a.multiElement&&!document.activeElement?.matches('input,textarea,select,[contenteditable=true]')&&
+        !document.querySelector('.canvas[data-loading=true],.nm-notebook[data-expanded=true],dialog[open],.canvas-name-modal,.nm-cloud-panel,.inline-rich-editor,.nm-table-inline,.excalidraw-wysiwyg,.nm-pin-placement,.nm-pin-panel');
+    };
     let pen:any=null,touchFrame=0,gesture:any=null,nativePen:number|null=null;
     const view=()=>{
       const app=api.getAppState();
@@ -86,7 +96,9 @@ export function DeviceInput({api}:{api:ExcalidrawImperativeAPI|null}){
     const release=(event:PointerEvent)=>{try{(event.target as Element).releasePointerCapture(event.pointerId);}catch{}};
     const flushTouch=()=>{
       if(touchFrame){cancelAnimationFrame(touchFrame);touchFrame=0;}
-      if(!gesture||!touches.size)return;
+      // Suppress only sub-threshold jitter. Once a drag or pinch starts, the
+      // original gesture baseline still includes all of the first movements.
+      if(!gesture||!touches.size||undoTap.pending)return;
       const next=updateTouchGesture(gesture,[...touches.values()]);
       const current=view();
       if(next.scrollX===current.scrollX&&next.scrollY===current.scrollY&&next.zoom===current.zoom)return;
@@ -145,14 +157,27 @@ export function DeviceInput({api}:{api:ExcalidrawImperativeAPI|null}){
       }finally{preview.finish();}
     };
     const down=(event:PointerEvent)=>{
+      const interactive=event.target instanceof HTMLCanvasElement&&event.target.matches('.excalidraw canvas.interactive');
+      if(undoTap.pending&&(!interactive||event.pointerType!=='touch'))undoTap.cancel();
       if(!surface(event.target))return;
       const isCanvas=(event.target as Element).matches('.excalidraw canvas');
       if(event.pointerType==='touch'){
         // Leave controls in an active inline editor available to the soft keyboard.
         // Never hand a palm event through to the editor during a real pen stroke.
-        if(!pen&&nativePen===null&&!touches.size&&(
-          !isCanvas||document.documentElement.dataset.nmTouch==='edit'&&api.getAppState().activeTool.type!=='freedraw'
-        ))return;
+        if(!pen&&nativePen===null&&!touches.size){
+          if(!isCanvas)return;
+          if(document.documentElement.dataset.nmTouch==='edit'){
+            const app=api.getAppState();
+            if(app.activeTool.type!=='freedraw'){
+              // A stylus automatically enables Excalidraw's pen-only mode.
+              // Honor explicit finger editing before this same down reaches the canvas.
+              if(interactive&&event.isPrimary&&!palms.size&&app.penMode&&!app.viewModeEnabled){
+                flushSync(()=>api.updateScene({appState:{penMode:false},captureUpdate:CaptureUpdateAction.NEVER}));
+              }
+              return;
+            }
+          }
+        }
         stop(event);
         if(nativePen!==null||pen&&!pen.finger){palms.add(event.pointerId);return;}
         if(pen?.finger){
@@ -163,6 +188,9 @@ export function DeviceInput({api}:{api:ExcalidrawImperativeAPI|null}){
           begin(event);
           return;
         }
+        if(interactive&&!palms.size&&(!touches.size||undoTap.pending)&&tabletTouch(navigator,screen)&&permitsUndo())
+          undoTap.down(event);
+        else undoTap.cancel();
         flushTouch();
         touches.set(event.pointerId,{x:event.clientX,y:event.clientY});
         resetGesture();
@@ -185,6 +213,7 @@ export function DeviceInput({api}:{api:ExcalidrawImperativeAPI|null}){
       if(event.pointerType==='touch'&&(touches.has(event.pointerId)||pen||nativePen!==null)){
         stop(event);
         if(pen||nativePen!==null)return;
+        if(undoTap.pending)undoTap.move(event);
         touches.set(event.pointerId,{x:event.clientX,y:event.clientY});
         if(!touchFrame)touchFrame=requestAnimationFrame(()=>{touchFrame=0;flushTouch();});
       }
@@ -202,13 +231,18 @@ export function DeviceInput({api}:{api:ExcalidrawImperativeAPI|null}){
       if(event.pointerType==='touch'&&(touches.has(event.pointerId)||pen||nativePen!==null)){
         stop(event);
         flushTouch();
+        const undo=undoTap.pending&&undoTap.up(event);
         touches.delete(event.pointerId);
         resetGesture();
         release(event);
+        if(undo&&!touches.size&&!pen&&nativePen===null&&permitsUndo()&&event.target instanceof Element){
+          // Use the same history as the native undo button, including redo.
+          event.target.closest('.excalidraw')?.querySelector<HTMLButtonElement>('button[data-testid="button-undo"]:enabled')?.click();
+        }
       }
     };
     const blur=()=>{
-      finish();flushTouch();
+      finish();flushTouch();undoTap.cancel();
       touches.clear();palms.clear();gesture=null;nativePen=null;
     };
     const visibility=()=>{if(document.hidden)blur();};

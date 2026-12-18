@@ -63,7 +63,7 @@ export function searchRows(elements){
   const parents=new Map(elements.filter(e=>e.customData?.task&&!e.isDeleted).map(e=>[e.id,e]));
   const rows=[];
   for(const e of elements){
-    if(e.isDeleted)continue;
+    if(e.isDeleted||e.customData?.nmPin)continue;
     const add=(type,value,block=-1,done=false)=>{
       const label=String(value||'').replace(/\s+/g,' ').trim();
       if(label)rows.push({id:e.id,target:e.containerId||e.id,type,label,block,done});

@@ -1,0 +1,29 @@
+.nm-link-editor {
+  position:fixed; z-index:42; box-sizing:border-box;
+  display:grid; gap:7px; justify-items:center; padding:8px;
+  border:1px solid var(--nm-rule); border-radius:14px;
+  color:var(--nm-ink); background:var(--nm-sheet); box-shadow:var(--nm-shadow);
+  font:13px/1.4 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;
+  user-select:none; touch-action:manipulation;
+}
+.nm-link-editor textarea {
+  outline:0; appearance:none; resize:none; padding:0; margin:0;
+  background:none; color:inherit; caret-color:var(--nm-accent); border:0;
+  text-align:center; line-height:1.4; font-family:Nunito,Arial,"Microsoft YaHei",sans-serif;
+  user-select:text; -webkit-text-size-adjust:none; text-size-adjust:none;
+  overflow-wrap:anywhere; overscroll-behavior:contain; max-width:100%;
+}
+.nm-link-editor textarea::placeholder {color:var(--nm-muted); font-size:14px}
+.nm-link-editor footer {
+  display:flex; align-items:center; justify-content:flex-end; gap:4px;
+  width:100%; border-top:1px solid var(--nm-rule); padding-top:6px;
+}
+.nm-link-editor footer span {flex:1; font-size:12px; color:var(--nm-muted); padding-left:3px}
+.nm-link-editor button {
+  display:inline-grid; place-items:center; height:32px; min-width:44px;
+  padding:0 8px; font:inherit; color:inherit; background:none; border:0; border-radius:8px;
+}
+.nm-link-editor button:is(:hover,:focus-visible) {background:var(--nm-tint)}
+.nm-link-editor button:last-child {background:var(--nm-selected); color:var(--nm-accent); font-weight:650}
+.nm-link-editor [role=alert] {font-size:12px; color:var(--nm-muted)}
+body:has(.nm-link-editor) :is(.nm-quick,.nm-node-add){display:none}

@@ -7,6 +7,6 @@ test('left rail preserves selection and the active shortcut on short displays',(
     const r=railLayout(h,ids,'freedraw',true,false);
     assert.equal(r.visible[0],'selection');
     assert.ok(r.visible.includes('freedraw'));
-    assert.ok(Math.ceil((r.visible.length+10)/r.columns)*(r.hit+2)<=h-64);
+    assert.ok(Math.ceil((r.visible.length+11)/r.columns)*(r.hit+2)<=h-64);
   }
 });

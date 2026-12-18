@@ -1,0 +1,15 @@
+.nm-routing{padding:0;border:1px solid var(--nm-rule);border-radius:18px;background:var(--nm-sheet);color:var(--nm-ink);width:min(354px,calc(100vw - 26px));box-sizing:border-box;box-shadow:var(--nm-shadow);font:14px/1.5 system-ui,sans-serif;max-height:calc(100dvh - 14px)}
+.nm-routing::backdrop{background:rgba(15,16,35,.32)}
+.nm-routing section{padding:18px 20px;display:grid;gap:14px}
+.nm-routing header,.nm-routing footer,.nm-routes{display:flex;align-items:center;gap:10px}
+.nm-routing header{height:auto;padding:0;border:0;background:transparent;justify-content:space-between;font-size:16px}
+.nm-routing button{color:inherit;background:var(--nm-tint);border:1px solid transparent;cursor:pointer;font:inherit;border-radius:10px;height:38px;padding:0 18px;touch-action:manipulation}
+.nm-routing header button{padding:0;width:32px;height:32px;color:var(--nm-muted);font:22px/1 system-ui;background:transparent}
+.nm-routing button:hover{background:var(--nm-selected)}
+.nm-routing .nm-routes button{flex:1;display:grid;justify-items:center;gap:6px;height:auto;padding:12px 0;color:var(--nm-muted)}
+.nm-routing .nm-routes button[aria-pressed=true]{color:var(--nm-accent);background:var(--nm-selected);border-color:currentColor;font-weight:600}
+.nm-routes svg{width:96px;max-width:100%;height:40px}
+.nm-routing p{font:13px/1.65 system-ui;margin:0;color:var(--nm-muted)}
+.nm-routing footer{justify-content:flex-end}
+.nm-routing footer button:last-child{background:#5852c5;color:white}
+@media(max-height:365px){.nm-routing section{gap:6px;padding:10px 16px}.nm-routing .nm-routes button{padding:5px 0}.nm-routes svg{height:26px}}

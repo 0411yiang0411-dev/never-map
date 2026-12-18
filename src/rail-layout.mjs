@@ -5,7 +5,7 @@ export function railLayout(height,ids,active,styled,focus,vertical=true,width=in
   const compact=!focus&&size<(vertical?622:580);
   const available=size-(vertical?(compact?85:94):(compact?32:52));
   const tracks=compact?2:1;
-  const fixed=focus?2:8+Number(connected);
+  const fixed=focus?2:9+Number(connected);
   const need=fixed+Number(styled);
   const target=focus?need+ids.length:fixed+6;
   const minimum=need+Math.min(ids.length,2);

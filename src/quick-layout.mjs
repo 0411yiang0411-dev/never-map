@@ -30,6 +30,7 @@ export function primaryActions(roots,locked,grouped){
   if(roots.length>1)return [grouped?'ungroup':'group',...grouped?[]:['align'],'style','duplicate','more'];
   const el=roots[0];
   if(!el)return [];
+  if((el.type==='arrow'||el.type==='line')&&!el.customData?.neverMapPen)return ['label','style','duplicate','delete','more'];
   const editable=['rectangle','ellipse','diamond','text','arrow'].includes(el.type)||el.customData?.richTable||el.customData?.richNote;
   return [...(editable?['edit']:[]),'style','duplicate','delete','more'];
 }

@@ -1,6 +1,7 @@
 import { CaptureUpdateAction, convertToExcalidrawElements } from '@excalidraw/excalidraw';
 import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
-import { layoutNote, noteFont } from './rich-layout.mjs';
+import type { ExcalidrawImageElement } from '@excalidraw/excalidraw/element/types';
+import { fitRichFrame, layoutNote, noteFont } from './rich-layout.mjs';
 import './rich-notes.css';
 import {SideTextTools} from './side-text-tools';
 
@@ -35,7 +36,10 @@ export function readHTML(html: string): Block[] {
       for (const child of [...node.childNodes]) walk(child); return;
     }
     const checkbox = node instanceof HTMLElement ? node.querySelector('input[type=checkbox]') : null;
-    const content=runs(node);
+    // A lone BR is the browser's caret placeholder in an empty paragraph.
+    // Persisting it as a newline would double blank lines on every edit.
+    const content = node instanceof HTMLElement && node.childNodes.length === 1 && node.firstChild?.nodeName === 'BR'
+      ? [{ text: '' }] : runs(node);
     if(checkbox && content[0]?.text.trim()==='')content.shift();
     blocks.push({ type: checkbox ? 'todo' : 'paragraph', checked: checkbox ? (checkbox as HTMLInputElement).checked : undefined, runs: content });
   };
@@ -59,16 +63,39 @@ export function noteStyle(source: any): NoteStyle {
   };
 }
 
-export async function writeNote(api: ExcalidrawImperativeAPI, source: any, blocks: Block[], width: number, fontSize: number, inline=false, style=noteStyle(source), origin?: {x:number;y:number}) {
+type NoteBox = { x: number; y: number; width: number; height: number };
+
+export async function resizeRichNote(api: ExcalidrawImperativeAPI, source: ExcalidrawImageElement, box: NoteBox, edge: string) {
+  const note = source.customData?.richNote;
+  if (!Array.isArray(note?.blocks) || source.isDeleted || source.locked || !/^(?:[ns][ew]?|[ew])$/.test(edge)
+    || ![box.x,box.y,box.width,box.height].every(Number.isFinite) || box.width <= 0 || box.height <= 0)
+    throw new Error('无法调整此文字框');
+  return writeNote(api, source, note.blocks, box.width, note.fontSize, !!note.inline, noteStyle(source), {...box, edge});
+}
+
+export async function writeNote(api: ExcalidrawImperativeAPI, source: any, blocks: Block[], width: number, fontSize: number, inline=false, style=noteStyle(source), origin?: {x:number;y:number} | (NoteBox & {edge:string})) {
   const elements = api.getSceneElementsIncludingDeleted();
   const current = source && elements.find(e => e.id === source.id && !e.isDeleted);
   if (source && !current) throw new Error('这段文本已被删除，请重新选择');
   const container: any = source?.containerId ? elements.find(e => e.id === source.containerId && !e.isDeleted) : null;
   const { color, fontFamily, textAlign } = style;
   const context = document.createElement('canvas').getContext('2d')!;
-  const rendered = layoutNote(blocks, { width, inline, fontSize, fontFamily, textAlign, color, padding:inline?0:12,measure: (char: string, bold: boolean, size: number) => {
-    context.font = `${bold ? 700 : 400} ${size}px ${noteFont(fontFamily)}`; return context.measureText(char).width;
-  }});
+  // Cache glyph widths across wraps and the corner-aspect search.
+  const widths = new Map<string,number>();
+  const measure = (char:string, bold:boolean, size:number) => {
+    const key = (bold ? 'b' : 'r') + char;
+    if (!widths.has(key)) {
+      context.font = `${bold ? 700 : 400} ${size}px ${noteFont(fontFamily)}`;
+      widths.set(key,context.measureText(char).width);
+    }
+    return widths.get(key)!;
+  };
+  const draw = (width:number, minHeight:number) => layoutNote(blocks, {
+    width, inline, minHeight, fontSize, fontFamily, textAlign, color, padding:inline?0:12, measure,
+  });
+  const resized = origin && 'edge' in origin ? fitRichFrame(origin, origin.edge, source.angle, draw) : null;
+  const minHeight = resized?.layout.height ?? source?.customData?.richNote?.minHeight ?? 0;
+  const rendered = resized?.layout ?? draw(width, minHeight);
   const raw = new TextEncoder().encode(rendered.svg);
   if (raw.byteLength > 1_900_000) throw new Error('格式文本过大，请拆分为多段');
   const fileId = [...new Uint8Array(await crypto.subtle.digest('SHA-256', raw))].map(x => x.toString(16).padStart(2,'0')).join('');
@@ -84,9 +111,9 @@ export async function writeNote(api: ExcalidrawImperativeAPI, source: any, block
   const x = inline && source?.type === 'text' && origin ? origin.x :
     source ? container && !inline ? container.x + 16 : source.x : origin?.x ?? (window.innerWidth / 2 - app.offsetLeft) / app.zoom.value - app.scrollX - width / 2;
   const y = source ? container && !inline ? container.y + 16 : source.y : origin?.y ?? (window.innerHeight / 2 - app.offsetTop) / app.zoom.value - app.scrollY - rendered.height / 2;
-  const richNote = { blocks, width: rendered.width, fontSize, fontFamily, textAlign, color, formatVersion: 1,inline };
+  const richNote = { blocks, width: rendered.width, fontSize, fontFamily, textAlign, color, formatVersion: 1, inline, ...(minHeight ? {minHeight} : {}) };
   const [fresh] = convertToExcalidrawElements([{ type: 'image', x, y, width: rendered.width, height: rendered.height, fileId, status: 'saved', scale: [1,1], customData: { richNote } } as any]);
-  const image: any = source?.type === 'image' ? { ...current, width: rendered.width, height: rendered.height, fileId, customData: { ...current?.customData, richNote }, version: current!.version + 1, versionNonce: Math.floor(Math.random()*2147483647), updated: Date.now() } : { ...fresh, angle: source?.angle || 0, groupIds: source?.groupIds || [] };
+  const image: any = source?.type === 'image' ? { ...liveSource, ...(resized ? {x:resized.x,y:resized.y} : {}), width: rendered.width, height: rendered.height, fileId, customData: { ...current?.customData, richNote }, version: current!.version + 1, versionNonce: Math.floor(Math.random()*2147483647), updated: Date.now() } : { ...fresh, angle: source?.angle || 0, groupIds: source?.groupIds || [] };
   // A simple standalone shape loses its native text binding when the content
   // becomes an SVG. A normal Excalidraw group keeps the two parts movable.
   // Do not change frames, existing groups, linked nodes or task cards.

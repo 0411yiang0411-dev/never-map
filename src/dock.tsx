@@ -10,6 +10,7 @@ import {railLayout} from './rail-layout.mjs';
 import {useDockPanels} from './dock-panels';
 
 const icons:Record<string,string>={
+  pins:'M9 3h6m-5 0v7l-4 4v2h12v-2l-4-4V3M12 16v5',
   todos:'M4 4h16v16H4zM8 12l3 3 5-6',
   book:'M4 3h14a2 2 0 0 1 2 2v16H5a2 2 0 0 1-2-2V4ZM8 3v18m4-13h5m-5 4h3',
   selection:'M4 3l16 9-7 1-3 7zM14 14l6 6',
@@ -17,7 +18,6 @@ const icons:Record<string,string>={
   drag:'M8 12V5a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-5a1.5 1.5 0 0 1 3 0v6-3a1.5 1.5 0 0 1 3 0v6q0 7-7 7-4 0-6-3l-4-6a1.7 1.7 0 0 1 3-1l2 2z',
   menu:'M4 6h16M4 12h16M4 18h16', chevron:'m6 14 6-6 6 6',
   tools:'M4 4h6v6H4zm0 10h6v6H4zM14 4h6v6h-6zm0 13h6m-3-3v6',
-  templates:'M4 4h16v16H4zM4 10h16M10 10v10',
   search:'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6',
   fit:'M3 9V4h5m8 0h5v5m0 6v5h-5m-8 0H3v-5M8 9h8v6H8z',
   focus:'M3 9V4h5m8 0h5v5m0 6v5h-5m-8 0H3v-5M9 12h6',
@@ -43,8 +43,26 @@ type Mode=keyof typeof modes;
 const standard=['selection','freedraw','eraser','text','rectangle','diamond','ellipse','line','arrow','frame','embeddable','laser'] as const;
 function nativeTool(id:string):id is typeof standard[number]{return standard.some(name=>name===id);}
 type Panel='mode'|'tools'|'pen'|'inspector'|null;
+const templates=[
+  ['plan','今日计划','三项待办和随手记'],['map','思维导图','一个主题和三个分支'],
+  ['paper','横线笔记','留出连续书写空间'],['journal','每日手帐','心情、记录和期待'],
+  ['task','单条待办','点方框即可勾选']
+];
+function Preview({type}:{type:string}){
+  const map=type==='map'||type==='branch';
+  return <svg viewBox="0 0 100 62" width="90" height="56" aria-hidden="true">
+    {map?<><path d="M36 31H46Q50 31 50 26V14Q50 10 54 10H65M36 31H65M36 31H46Q50 31 50 36V48Q50 52 54 52H65" fill="none" stroke="#9391ba" strokeWidth="1.5"/>
+      <rect x="5" y="21" width="32" height="20" rx="5" fill="#978fe3"/>
+      {['#65bea9','#edb973','#e997a6'].map((c,i)=><rect key={c} x="63" y={4+i*21} width="31" height="12" rx="4" fill={c}/>)}</>:
+    type==='plan'||type==='task'?<>
+      {['#aaa3f6','#73ceba','#eec38a'].map((c,i)=><g key={c}><rect x="5" y={6+i*18} width="55" height="14" rx="4" fill={c}/><path d={'M18 '+(13+i*18)+'h33'} stroke="#fff" strokeWidth="2"/><rect x="10" y={11+i*18} width="4" height="4" fill="white"/></g>)}
+      <rect x="65" y="6" width="29" height="50" rx="4" fill="#f1b2bb"/></>:<>
+      {[0,1,2,3,4,5].map(i=><path key={i} d={'M11 '+(9+i*9)+'h78'} stroke="#bcbad6" strokeWidth="1.5"/>)}
+      {type==='journal'?<><rect x="51" y="17" width="36" height="30" rx="3" fill="#f6c989" transform="rotate(8 70 30)"/><path d="M15 8h32m-32 27h26" stroke="#9186d8" strokeWidth="4"/></>:<path d="M22 32Q48 0 32 26T60 23L69 20" stroke="#7565c0" strokeWidth="2" fill="none"/>}</>}
+  </svg>;
+}
 const groups=[
-  ['笔记','text','table','templates'],
+  ['笔记','text','table'],
   ['手写','freedraw','eraser','lasso'],
   ['图形','rectangle','diamond','ellipse','arrow','line'],
   ['素材','image','library','frame','embeddable'],
@@ -52,17 +70,17 @@ const groups=[
 ];
 const labels:Record<string,string>={
   ...Object.fromEntries(TOOLS.map(t=>[t.id,t.label])),
-  selection:'选择',templates:'模板',library:'素材库',frame:'画框',laser:'激光笔',mermaid:'Mermaid',embeddable:'网页',
+  selection:'选择',library:'素材库',frame:'画框',laser:'激光笔',mermaid:'Mermaid',embeddable:'网页',
   fit:'查看全图',search:'查找画布内容',focus:'专注书写'
 };
-const title=(id:string)=>id==='fit'?'定位全部内容':id==='table'?'插入表格':id==='templates'?'插入模板':id==='lasso'?'套索选择':labels[id];
+const title=(id:string)=>id==='fit'?'定位全部内容':id==='table'?'插入表格':id==='lasso'?'套索选择':labels[id];
 const defaultTool={computer:'selection',pen:'freedraw',drag:'hand'} as const;
 const noUndo=CaptureUpdateAction.NEVER;
 type Props={
   api:Editor;book:string|null;hideBook:()=>void;connected:boolean;cloudOpen:boolean;state:string;name:string;locked:boolean;align:ReactNode;cloud:ReactNode;
-  focus:boolean;touchEdit:boolean;onBoard:()=>void;onFit:()=>void;onSearch:()=>void;onTodos:()=>void;onInsert:()=>void;onTouch:()=>void;onFocus:()=>void;
+  focus:boolean;touchEdit:boolean;onBoard:()=>void;onFit:()=>void;onSearch:()=>void;onTodos:()=>void;onPins:()=>void;onInsert:(kind:string)=>void;onTouch:()=>void;onFocus:()=>void;
 };
-export function Dock({api,book,hideBook,connected,cloudOpen,state,name,locked,align,cloud,focus,touchEdit,onBoard,onFit,onSearch,onTodos,onInsert,onTouch,onFocus}:Props){
+export function Dock({api,book,hideBook,connected,cloudOpen,state,name,locked,align,cloud,focus,touchEdit,onBoard,onFit,onSearch,onTodos,onPins,onInsert,onTouch,onFocus}:Props){
   const [mode,setMode]=useState<Mode>('computer');
   const [panel,setPanel]=useState<Panel>(null);
   const [active,setActive]=useState('selection');
@@ -106,7 +124,6 @@ export function Dock({api,book,hideBook,connected,cloudOpen,state,name,locked,al
   function activate(id:string){
     if(id===active&&hasStyle&&!panel){toggle(id==='freedraw'?'pen':'inspector');return;}
     close();
-    if(id==='templates'){onInsert();return;}
     if(id==='fit'){onFit();return;}
     if(id==='library'){
       const side=api.getAppState().openSidebar;
@@ -202,7 +219,7 @@ export function Dock({api,book,hideBook,connected,cloudOpen,state,name,locked,al
       data-file={file} data-panel={panel||''} data-tool={active} data-expanded={!!panel||file||!!book||!!dialog||library||cloudOpen} role="group" aria-label="画布工具栏">
       <div className="nm-strip" onClickCapture={e=>{
         const target=e.target as Element;
-        if(book&&!target.closest('.nm-open,.nm-find,.nm-todos'))hideBook();
+        if(book&&!target.closest('.nm-open,.nm-find,.nm-todos,.nm-pins'))hideBook();
         if(dialog||library){
           if(dialog)document.querySelector<HTMLDialogElement>('.nm-tool-dialog[open]')?.close();
           if(library)api.toggleSidebar({name:'default',force:false});
@@ -214,6 +231,7 @@ export function Dock({api,book,hideBook,connected,cloudOpen,state,name,locked,al
           <button disabled={locked} className="nm-open" aria-expanded={book==='画布'} title={name+' · 画布、查找和待办'} aria-label="画布与笔记" onClick={()=>{close();onBoard();}}><Glyph id="book"/><b>{name}</b></button>
           <button className="nm-find" aria-expanded={book==='查找'} title="查找 (Ctrl / ⌘ K)" aria-label="查找" onClick={()=>{close();onSearch();}}><Glyph id="search"/></button>
           <button className="nm-todos" aria-expanded={book==='待办'} title="待办" aria-label="待办" onClick={()=>{close();onTodos();}}><Glyph id="todos"/></button>
+          <button className="nm-pins" aria-expanded={book==='图钉'} disabled={locked} title="图钉 · 添加、查找和定位" aria-label="图钉" onClick={()=>{close();onPins();}}><Glyph id="pins"/></button>
           <i/>
           <button className="nm-mode-switch" aria-haspopup="true" aria-expanded={panel==='mode'} aria-label={'切换模式，当前为'+modes[mode][0]} title={modes[mode][0]+' · 切换模式'} onClick={()=>toggle('mode')}>
             <Glyph id={mode}/><b>{modes[mode][0]}</b><Glyph id="chevron"/>
@@ -224,7 +242,7 @@ export function Dock({api,book,hideBook,connected,cloudOpen,state,name,locked,al
           onClick={()=>active==='freedraw'?toggle('pen'):inspect()}><span style={{backgroundColor:color}}/><Glyph id="chevron"/></button>}
         {focus&&focusButton}
         {!focus&&<>
-          <button title="全部工具" className="nm-all" aria-label="全部工具" aria-expanded={panel==='tools'||!!dialog||library||book==='插入'} onClick={()=>{if(book!=='插入')toggle('tools');}}><Glyph id="tools"/></button>
+          <button title="全部工具" className="nm-all" aria-label="全部工具" aria-expanded={panel==='tools'||!!dialog||library} onClick={()=>toggle('tools')}><Glyph id="tools"/></button>
           <i/>
           <div className="nm-cloud-tools" onClickCapture={()=>close()}>{cloud}</div>
           <button className="nm-file-button" title="文件与设置" aria-label="文件与设置" aria-expanded={file} onPointerDown={()=>{fileAtPress.current=file;}} onClick={e=>{
@@ -241,6 +259,16 @@ export function Dock({api,book,hideBook,connected,cloudOpen,state,name,locked,al
       </div>}
       <div hidden={panel!=='tools'} className="nm-fly nm-catalog" role="group" aria-label="工具分类">
         <div className="nm-catalog-head"><strong>全部工具</strong>{mode!=='drag'&&<button className="nm-tool-customize" aria-label="自定义工具栏" onClick={()=>{close();customize();}}><Glyph id="customize"/>自定义{modes[mode][0]}工具栏</button>}</div>
+        <div className="nm-insert-section" role="group" aria-label="快捷插入">
+          <small>快捷插入</small>
+          <div className="nm-insert-row">
+            {templates.map(([type,label,desc])=>
+              <button type="button" key={type} data-insert-kind={type} aria-label={label} title={desc} disabled={locked}
+                onClick={()=>{close();onInsert(type);}}>
+                {type==='task'?<Glyph id="todos"/>:<Preview type={type}/>}<span>{label}</span>
+              </button>)}
+          </div>
+        </div>
         {groups.map(([group,...entries])=><div key={group} className="nm-family"><small>{group}</small><div>{entries.map(id=>toolButton(id,true))}</div></div>)}
         <div className="nm-settings">
           {align}<button aria-label="连续绘制" title="连续绘制 (Q)" aria-pressed={fixed} onClick={()=>document.querySelector<HTMLInputElement>('.excalidraw [data-testid="toolbar-lock"]')?.click()}><Glyph id="lock"/></button>

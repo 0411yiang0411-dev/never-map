@@ -1,3 +1,7 @@
+import {SmartLinks} from './smart-links';
+import {LinkLabel} from './link-label';
+import {LinkMagnets} from './link-magnets';
+import {TextResize} from './text-resize';
 import React,{forwardRef,useCallback,useEffect,useImperativeHandle,useRef,useState} from 'react';
 import {Excalidraw,exportToBlob,serializeAsJSON,CaptureUpdateAction,MainMenu} from '@excalidraw/excalidraw';
 import type {ExcalidrawImperativeAPI,BinaryFiles} from '@excalidraw/excalidraw/types';
@@ -30,7 +34,7 @@ const firstId=params.get('canvas') || (shareToken?'main':localStorage.getItem('n
 const blank=():Drawing=>({elements:[],appState:{viewBackgroundColor:'#ffffff',theme:'light'},files:{}});
 const POLL_MS=4000, AUTO_SAVE_MS=1800;
 function editingOverlay(){
-  return document.documentElement.dataset.nmInking==='true' || !!document.querySelector('.note-modal,.inline-rich-editor,.nm-table-editor,.nm-table-inline');
+  return document.documentElement.dataset.nmTextResizing==='true'||document.documentElement.dataset.nmInking==='true' || !!document.querySelector('.nm-pin-panel[data-editing=true],.nm-pin-placement,.note-modal,.inline-rich-editor,.nm-table-editor,.nm-table-inline');
 }
 const json=(response:Response):Promise<any>=>response.json();
 async function request(path:string,options:RequestInit={},token=storedAccess()) {
@@ -303,6 +307,7 @@ export default function Workspace() {
       <MainMenu.Item icon={<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinejoin="round"><path d="M3 4h18v16H3zM3 17l5-5 4 4 3-3 6 6M15 8a1.5 1.5 0 1 0 .1 0"/></svg>} onSelect={()=>void board.current?.exportPNG().catch(e=>setMessage('PNG 导出失败 · '+e.message))}>导出 PNG</MainMenu.Item>
       <MainMenu.DefaultItems.LoadScene/><MainMenu.Separator/>
       {nativeBridge&&<MainMenu.Item onSelect={()=>nativeBridge.postMessage(JSON.stringify({type:'appMenu'}))}>应用与检查更新</MainMenu.Item>}
+      <MainMenu.Item icon={<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round"><path d="M3 18C16 18 8 6 21 6M17 2l4 4-4 4"/></svg>} onSelect={()=>window.dispatchEvent(new Event('nm-link-settings'))}>连线设置</MainMenu.Item>
       <MainMenu.DefaultItems.ToggleTheme/>
       <MainMenu.DefaultItems.ChangeCanvasBackground/>
     </MainMenu>} onStatus={setMessage}/>}
@@ -568,9 +573,21 @@ const Board=forwardRef<BoardHandle,{id:string;name:string;connected:boolean;auth
     setTableSelection(previous=>table?previous&&previous.id===table.id&&previous.version===table.version?previous:{id:table.id,version:table.version}:previous?null:previous);
   }
   useEffect(()=>()=>{if(selectionTimer.current)clearTimeout(selectionTimer.current);},[]);
+  // Explicit connector edits checkpoint as soon as Excalidraw delivers the
+  // scene. Do not change the regular pen throttle or cloud upload schedule.
+  const checkpoint=()=>{
+    requestAnimationFrame(()=>{
+      if(!mounted.current||loadingRef.current||!pending.current)return;
+      if(localTimer.current)clearTimeout(localTimer.current);
+      localTimer.current=null;
+      void persist().catch(()=>status('本地保存失败，请立即导出备份'));
+    });
+  };
   const toolbar=<div className="nm-canvas-tools"><TableTools api={apiReady} selection={tableSelection} onStatus={status}/><LassoTools api={apiReady}/></div>;
   return <>
     {apiReady&&!locked&&!loading&&<QuickBar api={apiReady}/>}
+    {apiReady&&!locked&&!loading&&<><SmartLinks api={apiReady} checkpoint={checkpoint}/><LinkMagnets api={apiReady}/><LinkLabel api={apiReady} checkpoint={checkpoint}/></>}
+    {!locked&&!loading&&<TextResize api={apiReady}/>}
     <DeviceInput api={apiReady}/>
     <HandwritingEraser api={apiReady}/>
     <div hidden>{toolbar}</div>

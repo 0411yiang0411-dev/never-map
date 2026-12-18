@@ -188,8 +188,6 @@ body .nm-cloud-panel{
  .nm-tool-dialog .nm-tool-body{padding-inline:5px}.nm-tool-dialog button{min-width:34px;padding-inline:4px}
  .nm-tool-dialog .nm-tool-label small{display:none}
  .nm-tool-foot button.nm-tool-done{padding-inline:9px}
- .nm-book .nm-templates button{padding:8px;gap:4px}
- .nm-book .nm-templates button small{display:none}
 }
 @media(max-height:615px){
  body .nm-book .nm-book-inner{padding:6px 9px}
@@ -226,19 +224,6 @@ body .nm-cloud-panel{
   :root[data-nm-compact-room=true] .nm-book .nm-book-list{margin-block:3px}
 }
 
-/* Templates keep their previews inline when the tray floats near mid-screen. */
-:root[data-nm-short-templates=true] .nm-book .nm-templates{gap:4px}
-:root[data-nm-short-templates=true] .nm-book .nm-templates button{
-  flex-direction:row;align-items:center;justify-content:center;padding:3px;min-height:36px;gap:4px
-}
-:root[data-nm-short-templates=true] .nm-book .nm-templates button svg{max-width:40px;max-height:26px;margin:0}
-:root[data-nm-short-templates=true] .nm-book .nm-templates button small{display:none}
-:root[data-nm-short-templates=true] .nm-book:has(.nm-templates) .nm-book-list{margin-block:2px}
-:root[data-nm-compact-room=true] .nm-book:has(.nm-templates) .nm-book-actions{display:none}
-@media(max-width:360px){
-  :root[data-nm-short-templates=true] .nm-book .nm-templates strong{font-size:12px}
-}
-
 /* In split landscape use the spare width for actions and paging. */
 @media(min-width:540px){
   :root[data-nm-short-room=true] .nm-book .nm-book-inner{padding:4px 8px}
@@ -254,8 +239,6 @@ body .nm-cloud-panel{
   :root[data-nm-short-room=true] .nm-library{gap:2px;padding:2px 0}
   :root[data-nm-short-room=true] .nm-library .nm-lib-note{display:none}
   :root[data-nm-short-room=true] .nm-library .nm-lib-thumb{display:none}
-  :root[data-nm-short-room=true] .nm-book .nm-templates{grid-template-columns:repeat(3,1fr)}
-  :root[data-nm-short-room=true] .nm-templates button[aria-label="单条待办"]{grid-column:span 2}
   :root[data-nm-short-room=true] .nm-book-list:has(.nm-book-pages){
     display:flex;align-items:center;gap:12px;margin:1px 0;padding:0
   }
@@ -270,4 +253,45 @@ body .nm-cloud-panel{
   :root[data-nm-compact-room=true] .nm-library [data-inline=true] .nm-lib-pages{
     position:absolute;right:0;top:40px
   }
+}
+
+/* Common inserts are actions, not another modal. */
+.nm-notebook .nm-fly.nm-catalog{width:468px;min-width:290px;container-type:inline-size}
+.nm-notebook .nm-catalog .nm-insert-section{grid-column:1/-1;border-top:1px solid var(--nm-rule);padding:8px 0 10px}
+.nm-insert-section>small{display:block;font-size:12px;color:var(--nm-muted);margin:0 0 7px 5px}
+.nm-insert-row{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+.nm-notebook .nm-catalog.nm-fly .nm-insert-row button{
+  display:flex;flex-direction:column;gap:5px;padding:8px 1px;min-width:0;
+  white-space:nowrap;background:var(--nm-tint);font-size:12px;border-radius:10px
+}
+.nm-notebook .nm-catalog.nm-fly .nm-insert-row button:hover{color:var(--nm-accent);background:var(--nm-selected)}
+.nm-insert-row svg{width:43px;height:28px}
+.nm-insert-row [data-insert-kind=task] svg{color:var(--nm-accent);width:23px}
+@media(min-width:540px){
+  .nm-notebook .nm-fly.nm-catalog:not([hidden]){
+    display:grid;grid-template-columns:1fr 1fr;column-gap:8px
+  }
+  .nm-catalog-head,.nm-settings,.nm-family:has([data-catalog=rectangle]){grid-column:1/-1}
+  .nm-catalog .nm-family small{flex-basis:35px}
+  .nm-catalog .nm-family:has([data-catalog=text])>div{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .nm-catalog .nm-family:has([data-catalog=freedraw])>div{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .nm-catalog .nm-family:has([data-catalog=image])>div{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .nm-catalog .nm-family:has([data-catalog=laser])>div{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@container (max-width:350px){
+  .nm-notebook .nm-catalog.nm-fly .nm-insert-row button{font-size:11px}
+  .nm-insert-row{gap:2px}
+  .nm-insert-row svg{width:36px}
+}
+@media(max-height:561px){
+  .nm-notebook .nm-fly.nm-catalog{width:582px}
+  .nm-catalog .nm-insert-section>small{display:none}
+  .nm-notebook .nm-catalog .nm-insert-section{padding:5px 0}
+  .nm-notebook .nm-catalog.nm-fly .nm-insert-row button{flex-direction:row;gap:4px;padding:4px 0;min-height:32px}
+  .nm-insert-row svg{width:30px;height:21px}
+}
+:root[data-nm-compact-room=true] .nm-notebook .nm-catalog.nm-fly .nm-insert-section{padding:2px 0}
+:root[data-nm-compact-room=true] .nm-notebook .nm-catalog.nm-fly .nm-insert-row button{min-height:28px;padding-block:2px}
+@media(max-width:539px) and (max-height:561px){
+ .nm-notebook .nm-catalog.nm-fly .nm-insert-row button{flex-direction:column}
 }

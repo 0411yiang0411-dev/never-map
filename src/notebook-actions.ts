@@ -1,3 +1,4 @@
+import {routedScene} from './smart-links';
 import {frameNotebook} from './notebook-viewport';
 import { CaptureUpdateAction, convertToExcalidrawElements, newElementWith } from '@excalidraw/excalidraw';
 import type { ExcalidrawImperativeAPI as Editor } from '@excalidraw/excalidraw/types';
@@ -37,7 +38,9 @@ export function insertPage(api:Editor,kind:string) {
   next=next.map(e=>({...e,index:null}));
   const first=next.find(e=>e.type==='rectangle');
   api.setActiveTool({type:'selection'});
-  api.updateScene({elements:[...previous,...next],appState:{selectedElementIds:first&&['branch','map','task'].includes(kind)?{[first.id]:true}:{}},captureUpdate:CaptureUpdateAction.IMMEDIATELY});
+  const all=[...previous,...next];
+  const elements=kind==='map'||kind==='branch'?routedScene(all,{only:new Set(next.map(e=>e.id))}):all;
+  api.updateScene({elements,appState:{selectedElementIds:first&&['branch','map','task'].includes(kind)?{[first.id]:true}:{}},captureUpdate:CaptureUpdateAction.IMMEDIATELY});
   frameNotebook(api,kind==='branch'?[active!,...next]:next,!!first&&['branch','map','task'].includes(kind),1);
 }
 export async function checkTask(api:Editor,row:{id:string;block:number;done:boolean}){

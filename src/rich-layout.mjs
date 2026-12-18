@@ -38,7 +38,7 @@ export function noteFont(family) {
 export function richEditorFrame(source, container) {
   const inline = source?.customData?.richNote?.inline;
   const original = Number(source?.width) || 0;
-  let width = Math.max(inline ? 32 : 180, Math.min(1200, original || 440));
+  let width = Math.max(inline ? 32 : 180, Math.min(4096, original || 440));
   if (container && ['rectangle', 'ellipse', 'diamond'].includes(container.type)) {
     const factor = container.type === 'ellipse' ? Math.SQRT1_2 : container.type === 'diamond' ? 0.5 : 1;
     const inner = Math.round(container.width * factor) - 10;
@@ -49,12 +49,16 @@ export function richEditorFrame(source, container) {
 }
 
 /** @param {Array<any>} blocks
- * @param {{width?:number,inline?:boolean,fontSize?:number,fontFamily?:number,textAlign?:string,color?:string,padding?:number,measure?:(char:string,bold:boolean,size:number)=>number}} options */
-export function layoutNote(blocks, {width = 440, inline = false, fontSize = 22, fontFamily = 2, textAlign = 'left', color = '#1e1e1e', padding:requestedPadding=12, measure} = {}) {
-  width = Math.max(inline ? 32 : 180, Math.min(1200, Number(width) || 440));
+ * @param {{width?:number,inline?:boolean,fontSize?:number,fontFamily?:number,textAlign?:string,color?:string,padding?:number,minHeight?:number,measure?:(char:string,bold:boolean,size:number)=>number}} options */
+export function layoutNote(blocks, {width = 440, inline = false, fontSize = 22, fontFamily = 2, textAlign = 'left', color = '#1e1e1e', padding:requestedPadding=12, minHeight=0, measure} = {}) {
   fontSize = Math.max(12, Math.min(64, Number(fontSize) || 22));
   color = /^#[0-9a-f]{3,8}$/i.test(color) ? color : '#1e1e1e';
   const lineHeight = fontSize * 1.55, padding = Math.max(0,Math.min(24,requestedPadding));
+  // The display frame constrains wrapping, never the font size. Reserve a
+  // marker and one full glyph even when a list is dragged down to one column.
+  const hasMarker = blocks.some(b => ['number','todo','bullet'].includes(b.type));
+  const minWidth = 2 * padding + Math.ceil(fontSize * (hasMarker ? 2.6 : 1));
+  width = Math.max(inline ? 32 : 180, minWidth, Math.min(4096, Number(width) || 440));
   let y = padding + fontSize;
   const shapes = [], texts = [];
   let number = 0;
@@ -101,7 +105,39 @@ export function layoutNote(blocks, {width = 440, inline = false, fontSize = 22, 
     }
     endLine();
   }
-  const height = Math.max(lineHeight + padding * 2, y - lineHeight + padding + fontSize * .4);
+  // A full line box for each line, including empty paragraphs and the final
+  // descenders. "minHeight" is the user's frame, not a clip rectangle.
+  const height = Math.max(Math.min(65536, Number(minHeight) || 0), lineHeight + padding * 2, y - fontSize + padding);
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><g font-family="${noteFont(fontFamily)}" font-size="${fontSize}">${shapes.join('')}${texts.join('')}</g></svg>`;
   return { svg, width, height };
+}
+
+// A drag may request a smaller rectangle than the text needs. Keep the
+// opposite handle anchored in canvas space, including on rotated notes.
+export function fitRichFrame(box, edge, angle, draw, maxWidth=4096) {
+  const west = edge.includes('w'), north = edge.includes('n');
+  const corner = (west || edge.includes('e')) && (north || edge.includes('s'));
+  const ratio = box.width / box.height;
+  let layout = draw(box.width, box.height);
+  if (corner && Number.isFinite(ratio) && ratio > 0 &&
+    (layout.width > box.width || layout.height > box.height)) {
+    // A wide paragraph may need five lines at the requested width but only
+    // two at the final width. A single ratio adjustment would overshoot.
+    let low = layout.width;
+    let high = Math.min(maxWidth, Math.max(low, layout.height * ratio));
+    while (high - low > .5) {
+      const mid = (low + high) / 2;
+      if (draw(mid, 0).height > mid / ratio) low = mid;
+      else high = mid;
+    }
+    layout = draw(high, high / ratio);
+  }
+  const dx = (layout.width - box.width) / 2, dy = (layout.height - box.height) / 2;
+  const shiftX = west ? -dx : dx, shiftY = north ? -dy : dy;
+  const sin = Math.sin(angle || 0), cos = Math.cos(angle || 0);
+  return {
+    x: box.x - dx + shiftX * cos - shiftY * sin,
+    y: box.y - dy + shiftX * sin + shiftY * cos,
+    layout,
+  };
 }

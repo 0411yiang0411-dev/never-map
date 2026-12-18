@@ -59,11 +59,6 @@
 .nm-check svg{color:white;background:#5751c5;border-color:#5751c5}
 .nm-book button.nm-primary,.nm-cloud-panel button.nm-primary,.canvas-name-modal button[type=submit]{background:#5751c5;color:white;padding:9px 16px}
 .nm-book button.nm-primary:not(:disabled):hover,.nm-cloud-panel button.nm-primary:not(:disabled):hover,.canvas-name-modal button[type=submit]:hover{background:#4641ab}
-.nm-templates{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:2px}
-.nm-templates button{display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left;padding:12px 14px;border:1px solid var(--nm-rule);border-radius:12px}
-.nm-templates button:hover:not(:disabled){border-color:var(--nm-accent)}
-.nm-templates svg{align-self:center;margin-bottom:6px}
-.nm-templates strong{font-weight:600}
 .nm-cloud-panel{top:12px;right:12px;max-height:calc(100dvh - 24px);z-index:55;overscroll-behavior:contain}
 .nm-cloud-panel label,.canvas-name-modal label{font-weight:500}
 .nm-cloud-panel input,.canvas-name-modal input{font:inherit;font-size:16px;padding:10px;color:var(--nm-ink);background:var(--nm-tint);border:1px solid var(--nm-rule);border-radius:9px;margin:6px 0}
@@ -80,7 +75,7 @@
   .nm-book-inner{max-height:calc(100dvh - 32px);padding:12px}
   .nm-cloud-panel{width:calc(100vw - 24px);padding:17px}
 }
-@media(max-width:420px){.nm-templates button{padding:10px}}
+
 @media(prefers-reduced-motion:reduce){.nm-notebook .nm-strip button,.nm-book button{transition:none}}
 .nm-tip{position:fixed;z-index:16;bottom:78px;left:50%;transform:translateX(-50%);pointer-events:none;
 font-size:12px;line-height:1.5;text-align:center;padding:7px 13px;background:var(--nm-ink);color:var(--nm-sheet);border-radius:14px;max-width:90vw;width:max-content}
@@ -93,9 +88,6 @@ font-size:12px;line-height:1.5;text-align:center;padding:7px 13px;background:var
 body:has(.inline-rich-editor,.nm-table-inline,.nm-cloud-panel,.canvas-name-modal) .nm-node-add{display:none}
 .nm-node-add:hover{background:#413ba6}
 .nm-node-add:focus-visible{outline:2px solid var(--nm-accent);outline-offset:2px}
-.nm-templates button[aria-label="单条待办"]{grid-column:1/-1;flex-direction:row;align-items:center;gap:8px}
-.nm-templates button[aria-label="单条待办"] svg{margin:0;color:var(--nm-accent)}
-.nm-templates button[aria-label="单条待办"] small{margin-left:auto}
 .nm-cloud-panel,.nm-book,.canvas-name-modal{overscroll-behavior:contain}
 
 .nm-book{max-height:none}
@@ -110,8 +102,6 @@ body:has(.inline-rich-editor,.nm-table-inline,.nm-cloud-panel,.canvas-name-modal
  .nm-book .nm-book-inner{padding:9px 12px;max-height:calc(100dvh - 22px)}
  .nm-query{margin-top:7px}.nm-query input{height:40px}
  .nm-book-list{margin-block:6px}
- .nm-templates button{padding:6px 8px}
- .nm-templates button svg{max-height:38px;margin:0}
  .nm-book-actions{min-height:32px;padding-top:5px}
 }
 @media(max-height:510px){
@@ -120,10 +110,6 @@ body:has(.inline-rich-editor,.nm-table-inline,.nm-cloud-panel,.canvas-name-modal
  .nm-book-top button,.nm-book-actions button,.nm-book-actions button.nm-primary{min-height:34px;padding-block:4px}
  .nm-book-actions{padding-top:3px}
  .nm-query{margin-top:5px}.nm-query input{height:34px}
- .nm-book .nm-templates{gap:5px}
- .nm-templates button{flex-direction:row;align-items:center;gap:7px;padding:4px}
- .nm-templates button svg{max-width:50px;max-height:32px}
- .nm-templates button small{display:none}
 }
 @media(max-height:510px) and (min-width:540px){
  .nm-book{width:min(680px,calc(100vw - 18px))}

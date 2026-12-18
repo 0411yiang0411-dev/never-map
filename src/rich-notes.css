@@ -1,1 +1,32 @@
-.inline-rich-editor{position:fixed;z-index:25;min-height:36px;outline:1px dashed #8b85ef;outline-offset:4px;border:0;padding:0;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;transform-origin:top left;box-sizing:border-box}.inline-rich-editor ul,.inline-rich-editor ol{padding-left:1.6em;margin:0}.inline-rich-editor div{margin:0}.inline-rich-editor hr{border:0;border-top:1.5px solid currentColor;margin:10px 0}.inline-rich-editor input[type=checkbox]{accent-color:#6965db;width:.8em;height:.8em;vertical-align:middle}.inline-rich-editor mark,.inline-rich-editor [style*="background-color: rgb(255, 229, 143)"],.inline-rich-editor [style*="background-color:#ffe58f"]{color:#262626}
+.inline-rich-editor {
+  position:fixed; z-index:25;
+  min-height:1.55em; box-sizing:border-box; border:0; padding:0;
+  outline:1px dashed #8b85ef; outline-offset:4px;
+  line-height:1.55; white-space:break-spaces; overflow-wrap:anywhere;
+  word-break:break-all; line-break:anywhere; font-kerning:none;
+  font-variant-ligatures:none; transform-origin:top left;
+}
+.inline-rich-editor :is(ul,ol) {padding-left:1.6em; margin:0}
+.inline-rich-editor :is(div,p) {margin:0}
+.inline-rich-editor hr {border:0; border-top:1.5px solid currentColor; margin:0; height:1.085em; box-sizing:border-box}
+.inline-rich-editor [data-todo] {position:relative; padding-left:1.6em}
+.inline-rich-editor input[type=checkbox] {accent-color:#6965db; width:.8em; height:.8em; vertical-align:middle}
+.inline-rich-editor [data-todo] > input[type=checkbox] {position:absolute; top:.35em; left:0; margin:0}
+.inline-rich-editor mark,.inline-rich-editor [style*="background-color: rgb(255, 229, 143)"],.inline-rich-editor [style*="background-color:#ffe58f"] {color:#262626}
+
+.inline-rich-editor, .excalidraw textarea.excalidraw-wysiwyg {
+  -webkit-text-size-adjust:none; text-size-adjust:none;
+}
+.excalidraw textarea.excalidraw-wysiwyg[data-nm-fit] {
+  min-height:var(--nm-edit-height,1em)!important;
+  background-color:var(--nm-edit-paper,transparent)!important;
+  max-height:none!important;
+  transform-origin:top left!important;
+  transform:var(--nm-edit-transform)!important;
+}
+.excalidraw textarea.excalidraw-wysiwyg[data-nm-expanded] {
+  outline:1px dashed #8b85ef!important; outline-offset:2px;
+}
+.excalidraw textarea.excalidraw-wysiwyg[data-nm-wrap] {
+  white-space:pre-wrap!important; overflow-wrap:anywhere!important;
+}
