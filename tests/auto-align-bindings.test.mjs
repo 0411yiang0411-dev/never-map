@@ -1,52 +1,64 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {alignedSelection,translateAligned} from '../src/auto-align-bindings.mjs';
+import {readdirSync,readFileSync} from 'node:fs';
+import {patchEndpointEditor} from '../src/endpoint-renderer.mjs';
+import {isPress,stableReference,patchNodeDrag} from '../src/auto-align-bindings.mjs';
+import {captionOrigin,repairMapCaptions} from '../src/map-captions.mjs';
 
-const update=(el,delta)=>({...el,...delta,version:el.version+1});
-const box={type:'rectangle',id:'box',x:150,y:20,version:1};
-const label={type:'text',id:'label',containerId:'box',version:1,x:174,y:42,textAlign:'center',verticalAlign:'middle'};
-
-test('repeated two-axis snaps preserve both alignment and existing offsets',()=>{
-  for(const textAlign of ['left','center','right'])for(const verticalAlign of ['top','middle','bottom']){
-    const x={left:155,center:174,right:231}[textAlign],y={top:25,middle:42,bottom:58}[verticalAlign];
-    let scene=[box,{...label,x,y,textAlign,verticalAlign}];
-    for(let i=0;i<100;i++){
-      const {ids,picked}=alignedSelection(scene,{box:true});
-      assert.equal(picked.length,1);
-      scene=translateAligned(scene,ids,i%2?4.5:-3.75,i%2?-2.75:2,update);
-      assert.equal(scene[1].x-scene[0].x,x-box.x);
-      assert.equal(scene[1].y-scene[0].y,y-box.y);
-      assert.equal(scene[1].textAlign,textAlign);
-      assert.equal(scene[1].verticalAlign,verticalAlign);
-    }
+test('the initial drag threshold is measured on screen, not in scene units',()=>{
+  for(const zoom of [.1,.5,1,2,5]){
+    const origin={x:-4,y:2};
+    assert.equal(isPress(origin,origin,zoom),true);
+    assert.equal(isPress(origin,{x:-4+2/zoom,y:2+2/zoom},zoom),true);
+    assert.equal(isPress(origin,{x:-4,y:2-4/zoom},zoom),false);
   }
 });
-
-test('explicit and implicit labels move exactly once while deleted and unrelated elements are untouched',()=>{
-  const extra={...label,id:'other',containerId:'outside'};
-  const deleted={...label,id:'removed',isDeleted:true};
-  const scene=[label,box,deleted,extra];
-  const {ids}=alignedSelection(scene,{box:true,label:true,removed:true});
-  const result=translateAligned(scene,ids,3,-6,update);
-  assert.deepEqual(result[0],{...label,x:177,y:36,version:2});
-  assert.equal(result[2],deleted);
-  assert.equal(result[3],extra);
-  assert.equal(label.x,174);
+test('routes, their labels, pinned markers and bound captions are never snap targets',()=>{
+  for(const el of [{type:'line',customData:{nmLink:{}}},{type:'arrow',startBinding:{elementId:'node'}},
+    {type:'arrow',endBinding:{}},{type:'text',containerId:'box'},{customData:{nmPin:{}}},
+    {type:'text',customData:{nmLinkLabel:{}}},{type:'arrow',customData:{nmMapLink:true}}]){
+    assert.equal(stableReference(el),false);
+  }
+  for(const type of ['text','line','arrow','rectangle','diamond','ellipse','image'])assert.equal(stableReference({type}),true);
 });
-
-test('selected frames move their children and bound labels regardless of scene order',()=>{
-  const frame={id:'frame',type:'frame',x:0,y:0,version:1};
-  const scene=[label,{...box,frameId:'frame'},frame];
-  const {ids}=alignedSelection(scene,{frame:true});
-  assert.deepEqual([...ids].sort(),['box','frame','label']);
+const box={id:'b',type:'rectangle',x:20,y:30,width:200,height:60,customData:{mapNode:true},boundElements:[{id:'l',type:'text'},{type:'arrow',id:'a'}]};
+const text={id:'l',type:'text',x:-30,y:370,width:70,height:20,textAlign:'center',verticalAlign:'middle',containerId:'b'};
+test('drags start with a centered caption even after a previously corrupt offset',()=>{
+  const parents=new Map([['b',box]]);
+  const a=captionOrigin(text,parents);
+  assert.deepEqual([a.x,a.y],[85,50]);
+  assert.equal(captionOrigin(a,parents),a);
+  assert.equal(text.x,-30);
 });
-
-test('standalone smart link is left to its router; multi-select still translates the whole group',()=>{
-  const link={id:'route',type:'arrow',customData:{nmLink:{}},x:50,y:60,version:1};
-  const title={...label,id:'title',containerId:'route'};
-  const scene=[box,label,link,title];
-  assert.equal(alignedSelection(scene,{route:true}),null);
-  assert.equal(alignedSelection(scene,{}),null);
-  assert.equal(alignedSelection(scene,{route:true,box:true}).ids.size,4);
-  assert.equal(alignedSelection([{...link,customData:{}}],{route:true}).ids.size,1);
+test('left, right, top and bottom alignment survive drag, reload and undo',()=>{
+  for(const textAlign of ['left','center','right'])for(const verticalAlign of ['top','middle','bottom']){
+    const e={...text,textAlign,verticalAlign};
+    const a=captionOrigin(e,new Map([['b',box]]));
+    assert.equal(a.x,textAlign==='center'?85:text.x);
+    assert.equal(a.y,verticalAlign==='middle'?50:text.y);
+  }
+});
+test('older maps repair either missing reference, preserving existing arrows',()=>{
+  for(const input of [[text,{...box,boundElements:box.boundElements.slice(1)}],[{...text,containerId:null},box]]){
+    const next=repairMapCaptions(input);
+    assert.equal(next[0].containerId,'b');
+    assert.deepEqual([next[0].x,next[0].y],[85,50]);
+    assert.equal(next[1].boundElements.length,2);
+    assert.equal(next[1].boundElements.filter(r=>r.type==='arrow').length,1);
+    assert.equal(repairMapCaptions(next),next);
+  }
+});
+test('never attach unrelated, ambiguous, deleted or conflicting captions',()=>{
+  const bare={...box,boundElements:[]};
+  for(const elements of [[bare,{...text,containerId:null}],[bare,text,{...text,id:'second'}],
+    [box,{...text,containerId:'other'}],[box,{...text,isDeleted:true}],[box,text,{...box,id:'second'}]]){
+    assert.equal(repairMapCaptions(elements),elements);
+  }
+});
+for(const mode of ['dev','prod'])test('drag hooks match pinned '+mode+' editor in build order',()=>{
+  const dir=new URL('../node_modules/@excalidraw/excalidraw/dist/'+mode+'/',import.meta.url);
+  const parts=readdirSync(dir).filter(n=>n.endsWith('.js')).map(n=>patchEndpointEditor(readFileSync(new URL(n,dir),'utf8'))).filter(Boolean);
+  assert.equal(parts.length,2);
+  const source=parts.map(patchNodeDrag).join('');
+  for(const hook of [captionOrigin,stableReference,isPress])assert.equal(source.split(hook.toString()).length,2);
 });

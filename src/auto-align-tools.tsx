@@ -2,37 +2,14 @@ import {useEffect,useRef} from 'react';
 import {CaptureUpdateAction,getCommonBounds,newElementWith} from '@excalidraw/excalidraw';
 import type {ExcalidrawImperativeAPI} from '@excalidraw/excalidraw/types';
 import {linearWorldPoints,moveLinearEndpoint,snapEndpoint} from './auto-align.mjs';
-import {snapBounds} from './selection-geometry.mjs';
-import {alignedSelection,translateAligned} from './auto-align-bindings.mjs';
-
 export function AutoAlign({api,enabled,onToggle}:{api:ExcalidrawImperativeAPI|null;enabled:boolean;onToggle:()=>void}){
   const toggle=useRef(onToggle);toggle.current=onToggle;
   useEffect(()=>{
     if(!api)return;
     api.updateScene({appState:{objectsSnapModeEnabled:enabled},captureUpdate:CaptureUpdateAction.NEVER});
-    if(!enabled)return;
-    let frame=0,updating=false,bypass=false;
-    const ns='http://www.w3.org/2000/svg',overlay=document.createElementNS(ns,'svg'),guide=document.createElementNS(ns,'path');overlay.classList.add('nm-align-guides');overlay.appendChild(guide);document.body.appendChild(overlay);
-    const apply=()=>{frame=0;if(updating||bypass)return;const app=api.getAppState();
-      if(!app.selectedElementsAreBeingDragged||app.editingLinearElement||app.resizingElement||(app as any).isRotating||app.editingTextElement)return;
-      const elements=api.getSceneElements();
-      const selection=alignedSelection(elements,app.selectedElementIds);
-      if(!selection){guide.setAttribute('d','');return;}
-      const {picked,ids}=selection,map=new Map(elements.map(e=>[e.id,e]));
-      const references=elements.filter(e=>!ids.has(e.id)).map(e=>getCommonBounds([e],map));
-      const snapped=snapBounds(getCommonBounds(picked,map),references,app.zoom.value);
-      guide.setAttribute('d',snapped.guides.map((g:any)=>g.points.map((p:number[],i:number)=>`${i?'L':'M'}${app.offsetLeft+(p[0]+app.scrollX)*app.zoom.value},${app.offsetTop+(p[1]+app.scrollY)*app.zoom.value}`).join(' ')).join(' '));
-      if(!snapped.dx&&!snapped.dy)return;
-      updating=true;try{api.updateScene({elements:translateAligned(api.getSceneElementsIncludingDeleted(),ids,snapped.dx,snapped.dy,newElementWith),captureUpdate:CaptureUpdateAction.NEVER});}finally{updating=false;}
-    };
-    const unsubscribe=api.onChange((_elements,app)=>{if(!updating&&app.selectedElementsAreBeingDragged&&!frame)frame=requestAnimationFrame(apply);});
-    // A pointer press alone can be a click, text edit or endpoint gesture.
-    // The scene's native drag flag is set only after coordinates are moved.
-    const down=(e:PointerEvent)=>{bypass=e.ctrlKey||e.metaKey;};
-    const move=(e:PointerEvent)=>{down(e);if(!frame&&api.getAppState().selectedElementsAreBeingDragged)frame=requestAnimationFrame(apply);};
-    const up=()=>{cancelAnimationFrame(frame);frame=0;guide.setAttribute('d','');api.updateScene({appState:{snapLines:[]},captureUpdate:CaptureUpdateAction.NEVER});};
-    document.addEventListener('pointerdown',down,true);document.addEventListener('pointermove',move,true);document.addEventListener('pointerup',up,true);document.addEventListener('pointercancel',up,true);window.addEventListener('blur',up);
-    return()=>{unsubscribe();cancelAnimationFrame(frame);overlay.remove();document.removeEventListener('pointerdown',down,true);document.removeEventListener('pointermove',move,true);document.removeEventListener('pointerup',up,true);document.removeEventListener('pointercancel',up,true);window.removeEventListener('blur',up);};
+    // Excalidraw aligns the selection, its label and frame contents using
+    // the original pointer coordinates. A second scene writer here used to
+    // snap each new frame to the node's own moving arrows.
   },[api,enabled]);
   useEffect(()=>{const key=(event:KeyboardEvent)=>{if(event.altKey&&event.code==='KeyS'&&!event.ctrlKey&&!event.metaKey&&!(event.target as Element).closest('input,textarea,[contenteditable="true"]')){event.preventDefault();event.stopPropagation();toggle.current();}};document.addEventListener('keydown',key,true);return()=>document.removeEventListener('keydown',key,true);},[]);
   useEffect(()=>{
@@ -41,12 +18,12 @@ export function AutoAlign({api,enabled,onToggle}:{api:ExcalidrawImperativeAPI|nu
     const modifiers={bypass:false,shift:false};
     const track=(event:PointerEvent|KeyboardEvent)=>{modifiers.bypass=event.ctrlKey||event.metaKey;modifiers.shift=event.shiftKey;};
     document.addEventListener('pointermove',track,true);document.addEventListener('pointerdown',track,true);document.addEventListener('keydown',track,true);document.addEventListener('keyup',track,true);
-    const apply=()=>{frame=0;if(!candidate||modifiers.bypass||modifiers.shift)return;const elements=api.getSceneElements(),element=elements.find(e=>e.id===candidate!.id) as any;if(!element||element.elbowed)return;
+    const apply=()=>{frame=0;if(!candidate||modifiers.bypass||modifiers.shift)return;const elements=api.getSceneElements(),element=elements.find(e=>e.id===candidate!.id) as any;if(!element||element.elbowed||element.customData?.nmLink)return;
       const index=candidate.index;if(index!==0&&index!==element.points.length-1)return;
       // Preserve Excalidraw's actual arrow binding and elbow routing.
       if((index===0?element.startBinding:element.endBinding))return;
       const map=new Map(elements.map(e=>[e.id,e]));const references:number[][]=[];
-      for(const target of elements){if(target.id===element.id||target.isDeleted||(target.type==='text'&&target.containerId===element.id))continue;
+      for(const target of elements){if(target.id===element.id||target.isDeleted||target.customData?.nmPin||target.customData?.nmLinkLabel||(target.type==='text'&&target.containerId===element.id))continue;
         if(target.type==='line'||target.type==='arrow'){const points=linearWorldPoints(target);references.push(points[0],points[points.length-1]);}
         else{const [x1,y1,x2,y2]=getCommonBounds([target],map);references.push([x1,y1],[x2,y1],[x1,y2],[x2,y2],[(x1+x2)/2,(y1+y2)/2],[(x1+x2)/2,y1],[(x1+x2)/2,y2],[x1,(y1+y2)/2],[x2,(y1+y2)/2]);}
       }

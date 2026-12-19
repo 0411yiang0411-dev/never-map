@@ -1,3 +1,5 @@
+import {patchNodeDrag} from './auto-align-bindings.mjs';
+
 // Excalidraw 0.18 uses every vertex of a polyline as a handle. An automatic
 // path still needs every vertex for painting, binding and positioning text.
 // Restrict the editor's controls, not the underlying geometry. Both the dev
@@ -54,7 +56,10 @@ export function endpointRenderer(){
   const patch=(code,id)=>{
     if(!id.replaceAll('\\','/').includes('@excalidraw/excalidraw/dist/')||!id.endsWith('.js'))return null;
     const patched=patchEndpointEditor(code);
-    return patched?{code:patched,map:null}:null;
+    if(!patched)return null;
+    const guarded=patchNodeDrag(patched);
+    if(!guarded)throw new Error('Missing Excalidraw drag guard');
+    return {code:guarded,map:null};
   };
   return {
     name:'never-map-endpoint-editor',enforce:'pre',

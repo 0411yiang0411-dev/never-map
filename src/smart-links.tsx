@@ -49,6 +49,7 @@ function trackLinks(api:Editor){
   function flush(){
     frame=0;
     if(api.getAppState().viewModeEnabled){touched.clear();drops.clear();baseline=undefined;active=false;return;}
+    let changed=false;
     if(baseline){
       const now=snapshot();
       for(const [id,b] of now){
@@ -56,14 +57,17 @@ function trackLinks(api:Editor){
         if(!a||a.x!==b.x||a.y!==b.y||a.width!==b.width||a.height!==b.height){
           // A single large drag can skip the old detour entirely. Include the
           // vacated area as well so a clear connector straightens immediately.
+          changed=true;
           if(a&&!touched.has('old:'+id))touched.set('old:'+id,a);
           touched.set(id,b);
         }
       }
-      for(const [id,b] of baseline)if(!now.has(id))touched.set(id,b);
+      for(const [id,b] of baseline)if(!now.has(id)){changed=true;touched.set(id,b);}
       baseline=now;
     }
-    if(touched.size||drops.size){
+    // A link update also emits onChange. If no box changed, do not feed
+    // the last set of touched nodes back into the router on every frame.
+    if((changed||!active)&&touched.size||drops.size){
       const moved=new Map(touched),pending=new Map(drops);
       if(!active){touched.clear();baseline=undefined;}
       drops.clear();

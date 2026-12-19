@@ -13,7 +13,7 @@ test('recenter preexisting shifted mind-map captions without changing source dat
   assert.equal(repairMapCaptions(next),next);
 });
 test('honor manually chosen alignment and exclude unrelated or removed elements',()=>{
-  for(const data of [[box,{...label,textAlign:'left',verticalAlign:'top'}],[{...box,customData:null},label],[box,{...label,isDeleted:true}],[box,{...label,containerId:'other'}],[{...box,boundElements:[]},label]]){
+  for(const data of [[box,{...label,textAlign:'left',verticalAlign:'top'}],[{...box,customData:null},label],[box,{...label,isDeleted:true}],[box,{...label,containerId:'other'}],[{...box,boundElements:[]},{...label,containerId:null}]]){
     assert.equal(repairMapCaptions(data),data);
   }
   assert.deepEqual(repairMapCaptions([box,{...label,textAlign:'right'}])[1],{...label,textAlign:'right',y:76});
